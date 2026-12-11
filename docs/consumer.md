@@ -18,6 +18,9 @@ the reviewed commit's archive URL:
 }
 ```
 
+With npm 12+, add `allow-remote=root` to the consumer's `.npmrc` so npm allows
+root-declared archive URLs while keeping transitive remote URLs blocked.
+
 Install the exact `oxlint`, `@oxlint/plugins`, and `oxlint-tsgolint` peer versions
 from the policy's `package.json` in the consumer project. Follow the consumer's
 instructions for installing dependencies and updating its lockfile. Type-aware
