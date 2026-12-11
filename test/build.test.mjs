@@ -10,7 +10,6 @@ function copyProducer(producer) {
   for (const entry of [
     "src",
     "scripts",
-    "tools",
     "dist",
     "tsconfig.json",
     "package.json",
@@ -109,19 +108,9 @@ syncBuiltinESMExports()
       NodeFS.existsSync(NodePath.join(destination, "stale.js")),
       false,
     )
-
-    const build = JSON.parse(
-      NodeFS.readFileSync(NodePath.join(destination, "SOURCE.json"), "utf8"),
-    )
-
-    NodeAssert.deepEqual(
-      fileHashes(
-        destination,
-        NodeFS.readdirSync(destination).filter(
-          (file) => file !== "SOURCE.json",
-        ),
-      ),
-      build.outputs,
+    NodeAssert.equal(
+      NodeFS.existsSync(NodePath.join(destination, "config.js")),
+      true,
     )
     NodeAssert.deepEqual(
       NodeFS.readdirSync(producer).filter((entry) =>
@@ -129,5 +118,95 @@ syncBuiltinESMExports()
       ),
       [],
     )
+  },
+)
+
+NodeTest.test(
+  "installed package typechecks and runs project and Effect rules through node_modules",
+  (context) => {
+    const temporary = NodeFS.mkdtempSync(
+      NodePath.join(NodeOS.tmpdir(), "lint-policy-consumer-"),
+    )
+
+    context.after(() =>
+      NodeFS.rmSync(temporary, { recursive: true, force: true }),
+    )
+
+    const manifest = JSON.parse(
+      NodeFS.readFileSync(NodePath.join(root, "package.json"), "utf8"),
+    )
+
+    const installed = NodePath.join(temporary, "node_modules", manifest.name)
+
+    for (const entry of ["package.json", "dist"]) {
+      NodeFS.cpSync(
+        NodePath.join(root, entry),
+        NodePath.join(installed, entry),
+        { recursive: true },
+      )
+    }
+
+    for (const name of Object.keys(manifest.peerDependencies)) {
+      const dependency = NodePath.join(temporary, "node_modules", name)
+      NodeFS.mkdirSync(NodePath.dirname(dependency), { recursive: true })
+      NodeFS.symlinkSync(
+        NodePath.join(root, "node_modules", name),
+        dependency,
+        "dir",
+      )
+    }
+
+    NodeFS.writeFileSync(
+      NodePath.join(temporary, "package.json"),
+      '{"type":"module"}',
+    )
+    const configPath = NodePath.join(temporary, "oxlint.config.ts")
+    NodeFS.writeFileSync(
+      configPath,
+      `import policy, { effectConfig } from "@yazanabuashour/oxlint-config"
+import { defineConfig } from "oxlint"
+export default defineConfig({ extends: [policy, effectConfig] })
+`,
+    )
+    NodeFS.writeFileSync(
+      NodePath.join(temporary, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          strict: true,
+          module: "NodeNext",
+          target: "ES2024",
+          types: [],
+        },
+        include: ["oxlint.config.ts"],
+      }),
+    )
+    NodeChildProcess.execFileSync(
+      NodePath.join(root, "node_modules/.bin/tsc"),
+      ["--noEmit", "-p", NodePath.join(temporary, "tsconfig.json")],
+      { encoding: "utf8" },
+    )
+
+    const sourcePath = NodePath.join(temporary, "fixture.ts")
+
+    const lint = (source) => {
+      NodeFS.writeFileSync(sourcePath, source)
+
+      return NodeChildProcess.spawnSync(
+        NodePath.join(root, "node_modules/.bin/oxlint"),
+        ["--config", configPath, sourcePath],
+        { cwd: temporary, encoding: "utf8" },
+      )
+    }
+
+    const rejected = lint(
+      'import { makeService } from "./service";\nexport const value = Reflect.get({}, "value");\nexport const service = makeService(value);\n',
+    )
+
+    NodeAssert.equal(rejected.status, 1, rejected.stdout + rejected.stderr)
+    NodeAssert.match(rejected.stdout, /no-reflect-get/u)
+    NodeAssert.match(rejected.stdout, /no-service-constructor-imports/u)
+
+    const accepted = lint("export const value = 1;\n")
+    NodeAssert.equal(accepted.status, 0, accepted.stdout + accepted.stderr)
   },
 )

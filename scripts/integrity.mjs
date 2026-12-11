@@ -5,7 +5,7 @@ import * as NodeURL from "node:url"
 
 export const root = NodeURL.fileURLToPath(new URL("../", import.meta.url))
 
-export function sha256(value) {
+function sha256(value) {
   return NodeCrypto.createHash("sha256").update(value).digest("hex")
 }
 
@@ -36,15 +36,4 @@ export function fileHashes(directory, entries = NodeFS.readdirSync(directory)) {
       return 0
     }),
   )
-}
-
-export function sourceHashes() {
-  return fileHashes(root, [
-    "src",
-    "scripts",
-    "tools/typescript-config-policy",
-    "tsconfig.json",
-    "package.json",
-    "package-lock.json",
-  ])
 }

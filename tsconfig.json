@@ -1,5 +1,5 @@
 {
-  "extends": "./tools/typescript-config-policy/node-ts-source.json",
+  "extends": "@yazanabuashour/tsconfig/node-ts-source.json",
   "compilerOptions": {
     "declaration": true,
     "lib": ["ES2024"],

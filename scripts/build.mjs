@@ -1,8 +1,7 @@
-import * as NodeAssert from "node:assert/strict"
 import * as NodeChildProcess from "node:child_process"
 import * as NodeFS from "node:fs"
 import * as NodePath from "node:path"
-import { fileHashes, root, sha256, sourceHashes } from "./integrity.mjs"
+import { root } from "./integrity.mjs"
 
 const temporary = NodeFS.mkdtempSync(NodePath.join(root, ".lint-policy-build-"))
 
@@ -13,27 +12,12 @@ const previous = NodePath.join(temporary, "previous")
 let preservePrevious = false
 
 try {
-  const inputs = sourceHashes()
   NodeChildProcess.execFileSync(
     NodePath.join(root, "node_modules/.bin/tsc"),
     ["-p", NodePath.join(root, "tsconfig.json"), "--outDir", output],
     { cwd: root, stdio: "inherit" },
   )
 
-  NodeAssert.deepEqual(sourceHashes(), inputs, "Source changed during build")
-  const outputs = fileHashes(output)
-  NodeFS.writeFileSync(
-    NodePath.join(output, "SOURCE.json"),
-    `${JSON.stringify(
-      {
-        sourceSha256: sha256(JSON.stringify(inputs)),
-        inputs,
-        outputs,
-      },
-      null,
-      2,
-    )}\n`,
-  )
   const destination = NodePath.join(root, "dist")
   const hadPrevious = NodeFS.existsSync(destination)
 

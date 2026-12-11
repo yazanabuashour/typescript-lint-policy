@@ -17,5 +17,5 @@ not track or sync either source.
   [LICENSE.eslint-stylistic](LICENSE.eslint-stylistic) preserves both the OpenJS
   Foundation and ESLint Stylistic notices.
 
-Project-owned work uses [LICENSE](LICENSE). Every distribution, including
-consumer snapshots, ships all three license files and this notice.
+Project-owned work uses [LICENSE](LICENSE). All three license files and this
+notice ship with the repository.

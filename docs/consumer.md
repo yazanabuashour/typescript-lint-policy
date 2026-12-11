@@ -1,28 +1,25 @@
 # Use the TypeScript lint policy
 
-`@yazanabuashour/oxlint-config` is distributed as a compiled snapshot from
-[typescript-lint-policy](https://github.com/yazanabuashour/typescript-lint-policy).
-`private: true` prevents npm publication; the producer source is public on GitHub.
-Consumers select reviewed full commits, not release tags or the package version.
-The snapshot's `SOURCE.json` records that commit and hashes its source inputs and
-exported bytes. A null `commit` identifies a development export; do not use it for
-consumer updates.
+`@yazanabuashour/oxlint-config` is distributed from
+[typescript-lint-policy](https://github.com/yazanabuashour/typescript-lint-policy);
+there is no registry package. Consumers pin reviewed full 40-character commits,
+not release tags or the package version.
 
 ## Install and configure
 
-Obtain a reviewed snapshot from the producer-owned exporter. Add it to the
-consumer's `package.json` as a local file dependency, using its actual path:
+Add `@yazanabuashour/oxlint-config` to the consumer's `devDependencies` using
+the reviewed commit's archive URL:
 
 ```json
 {
   "devDependencies": {
-    "@yazanabuashour/oxlint-config": "file:./tools/typescript-lint-policy"
+    "@yazanabuashour/oxlint-config": "https://github.com/yazanabuashour/typescript-lint-policy/archive/<full-commit>.tar.gz"
   }
 }
 ```
 
 Install the exact `oxlint`, `@oxlint/plugins`, and `oxlint-tsgolint` peer versions
-from the snapshot's `package.json` in the consumer project. Follow the consumer's
+from the policy's `package.json` in the consumer project. Follow the consumer's
 instructions for installing dependencies and updating its lockfile. Type-aware
 linting is on by default; missing typed-lint tooling fails the lint run rather
 than silently falling back to syntax checks. Keep the TypeScript compiler check
@@ -130,18 +127,10 @@ names. Keep necessary protocol-boundary waivers local and justified. No dependen
 or Effect-version discovery runs at configuration time. The project-owned Effect
 test rule remains in the default.
 
-## Update a snapshot
+## Update the policy
 
-Do not run producer build or development commands in a snapshot directory. The
-snapshot intentionally omits their inputs.
-
-1. Select a reviewed full commit ID and obtain a clean producer checkout at that
-   commit.
-2. Run `npm ci` and `npm run check` there.
-3. Run `npm run vendor -- <new-destination>` there. Use a new directory next to
-   the old snapshot, not the old directory itself. Its parent must exist, and the
-   destination must be outside the producer tree.
-4. Verify `SOURCE.json.commit` matches the selected commit. Compare the export,
-   including all license notices, `NOTICE.md`, and provenance.
-5. Replace the old snapshot after review.
-6. Update the consumer's dependency lockfile and run its gates.
+1. Select a reviewed full 40-character commit ID on `main`.
+2. Update the `@yazanabuashour/oxlint-config` archive URL in `devDependencies`.
+3. Match the exact `oxlint`, `@oxlint/plugins`, and `oxlint-tsgolint` peer
+   versions from that commit's `package.json`.
+4. Update the consumer's lockfile and run its gates.
