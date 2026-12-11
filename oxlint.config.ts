@@ -4,7 +4,7 @@ import policy from "./src/config.ts"
 
 export default defineConfig({
   extends: [policy],
-  ignorePatterns: ["dist", "src/vendor/anti-slop"],
+  ignorePatterns: ["dist"],
   overrides: [
     {
       files: ["src/plugin/shared/ast.ts"],

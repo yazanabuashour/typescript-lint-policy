@@ -2,20 +2,6 @@ import effectPlugin from "../dist/plugin/effect/index.js"
 import plugin from "../dist/plugin/index.js"
 import { tester } from "./rule-tester.mjs"
 
-for (const [rule, messageId, code] of [
-  [
-    "no-manual-effect-error-tag",
-    "tag",
-    'Effect.catchAll(error => error._tag === "NotFound" ? recover : fail);',
-  ],
-  ["no-manual-tag-comparison", "manualComparison", 'value._tag === "Ready";'],
-]) {
-  tester.run(`project-effect/${rule}`, effectPlugin.rules[rule], {
-    valid: [],
-    invalid: [{ code, errors: [{ messageId }], output: null }],
-  })
-}
-
 tester.run(
   "project-effect/no-manual-tagged-construction",
   effectPlugin.rules["no-manual-tagged-construction"],
@@ -46,7 +32,6 @@ tester.run(
       'Effect.catchIf(predicate, error => "A" === error._tag ? a : "B" === error._tag ? b : c);',
     ],
     invalid: [
-      'const result = value === "A" ? a : value === "B" ? b : c;',
       'const result = value._tag === "A" ? a : value._tag === "B" ? b : c;',
       'Effect.catchAll(error => error.status === "A" ? a : error.status === "B" ? b : c);',
       'Effect.catchAll(error => { const nested = () => error._tag === "A" ? a : error._tag === "B" ? b : c; return nested(); });',

@@ -1,5 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
-import { isMatchPatternObject, isStringLiteral, propertyName, } from "../../vendor/anti-slop/src/effect/shared/tagged-values.js";
+import { isMatchPatternObject, isStringLiteral, propertyName, } from "./tagged-values.js";
 function isPlainProperty(property) {
     return (property.type === "Property" && !property.method && property.kind === "init");
 }

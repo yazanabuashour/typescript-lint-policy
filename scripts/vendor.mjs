@@ -3,7 +3,6 @@ import * as NodeChildProcess from "node:child_process"
 import * as NodeFS from "node:fs"
 import * as NodePath from "node:path"
 import { fileHashes, root, sha256, sourceHashes } from "./integrity.mjs"
-import "./upstream.mjs"
 
 const [argument, ...extra] = process.argv.slice(2)
 
@@ -88,8 +87,7 @@ const manifest = {
     "dist",
     "receipts",
     "README.md",
-    "UPSTREAM.md",
-    "UPSTREAM-SOURCE.json",
+    "NOTICE.md",
     "LICENSE",
     "LICENSE.anti-slop",
     "LICENSE.eslint-stylistic",

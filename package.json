@@ -2,7 +2,7 @@
   "name": "@yazanabuashour/oxlint-config",
   "version": "0.1.0",
   "private": true,
-  "description": "Strict Oxlint policy with pinned anti-slop rules and local additions",
+  "description": "Strict, portable Oxlint policy for TypeScript",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -13,8 +13,7 @@
     "docs",
     "receipts",
     "README.md",
-    "UPSTREAM.md",
-    "UPSTREAM-SOURCE.json",
+    "NOTICE.md",
     "LICENSE",
     "LICENSE.anti-slop",
     "LICENSE.eslint-stylistic"
@@ -28,15 +27,13 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "check": "npm run upstream:check && npm run format:check && npm run typecheck && npm run build && npm run test && npm run lint && npm pack --dry-run",
+    "check": "npm run format:check && npm run typecheck && npm run build && npm run test && npm run lint && npm pack --dry-run",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
     "lint": "oxlint --deny-warnings --report-unused-disable-directives .",
-    "test": "node --test test/*.test.mjs && npm run test:upstream",
-    "test:upstream": "node --import ./test/rule-tester.mjs --test src/vendor/anti-slop/src/rules/*.test.ts src/vendor/anti-slop/src/effect/rules/*.test.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.upstream.json",
-    "upstream:check": "node scripts/upstream.mjs",
-    "upstream:update": "node scripts/update-upstream.mjs",
+    "test": "node --test test/*.test.mjs && npm run test:rules",
+    "test:rules": "node --import ./test/rule-tester.mjs --test 'src/plugin/**/*.test.ts'",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
     "vendor": "node scripts/vendor.mjs"
   },
   "devDependencies": {

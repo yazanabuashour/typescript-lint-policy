@@ -49,6 +49,10 @@ function isExpressionWrapper(node: AstNode): node is ExpressionWrapper {
   )
 }
 
+export function unwrapExpression(node: AstNode): AstNode
+export function unwrapExpression(
+  node: AstNode | null | undefined,
+): AstNode | null
 export function unwrapExpression(
   node: AstNode | null | undefined,
 ): AstNode | null {

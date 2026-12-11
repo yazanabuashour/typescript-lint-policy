@@ -1,11 +1,12 @@
-import type { ESTree, Scope, SourceCode, Variable } from "@oxlint/plugins"
+import type { ESTree, SourceCode, Variable } from "@oxlint/plugins"
 import {
   containsUnknownType,
   functionParameterBindingName,
   functionParameterTypeAnnotation,
-} from "../../vendor/anti-slop/src/shared/function-parameters.ts"
+} from "./function-parameters.ts"
 import { isKnownEvidenceExpression } from "./expression-evidence.ts"
 import { childNodes } from "./ast.ts"
+import { resolveVariable } from "./scope.ts"
 import { visibleTypeDeclaration } from "./type-alias-resolution.ts"
 import type { TypeEnvironment } from "./type-environment.ts"
 import { classifyUnsafeDictionaryValue } from "./unsafe-dictionary.ts"
@@ -30,22 +31,6 @@ function unwrapExpression(expression: ESTree.Expression): ESTree.Expression {
   }
 
   return current
-}
-
-export function resolveVariable(
-  sourceCode: SourceCode,
-  identifier: ESTree.IdentifierReference,
-): Variable | null {
-  let scope: Scope | null = sourceCode.getScope(identifier)
-
-  while (scope !== null) {
-    const variable = scope.set.get(identifier.name)
-
-    if (variable !== undefined) return variable
-    scope = scope.upper
-  }
-
-  return null
 }
 
 export function variableDeclarator(

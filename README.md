@@ -6,8 +6,8 @@ it does not make the source private. Consumers use compiled snapshots exported
 from reviewed producer commits, not a registry package.
 
 The default combines type-aware native correctness, suspicious, performance,
-React Hooks, TypeScript safety, and accessibility rules with pinned anti-slop
-rules and project-owned additions. `effectConfig` adds opt-in Effect conventions.
+React Hooks, TypeScript safety, and accessibility rules with project-owned
+custom rules. `effectConfig` adds opt-in Effect conventions.
 Consumer-specific exemptions stay in consumer configs.
 
 ## Use the policy
@@ -27,11 +27,11 @@ npm ci
 npm run check
 ```
 
-`npm run check` verifies upstream integrity, formatting, TypeScript contracts,
-the generated build, local and upstream regressions, Oxlint, and package contents.
+`npm run check` verifies formatting, TypeScript contracts, the generated build,
+rule regressions, Oxlint, and package contents.
 It rebuilds tracked `dist/`; inspect that diff along with the source changes.
 For focused tests, run `npm run build` before `npm test`. Run `npm run format`
-for Oxfmt formatting; exact vendored source and policy snapshots are excluded.
+for Oxfmt formatting; policy snapshots are excluded.
 Oxlint's structural spacing fixes use `npm run lint -- --fix` before formatting.
 
 Start with the file that owns the change:
@@ -40,8 +40,8 @@ Start with the file that owns the change:
   Readability settings and historical counts live in
   [`receipts/size-limits.json`](receipts/size-limits.json).
 - **Generic custom rules:** [`src/plugin/index.ts`](src/plugin/index.ts) composes
-  exact imports in [`upstream.ts`](src/plugin/upstream.ts), retained ports in
-  [`overrides/`](src/plugin/overrides/), and additions in [`rules/`](src/plugin/rules/).
+  the rules in [`rules/`](src/plugin/rules/). The spacing rule's engine lives in
+  [`padding-line/`](src/plugin/padding-line/).
 - **Effect rules:** [`src/plugin/effect/index.ts`](src/plugin/effect/index.ts).
 - **Reused syntax and scope analysis:** [`src/plugin/shared/`](src/plugin/shared/).
 - **This repository's exemptions:** [`oxlint.config.ts`](oxlint.config.ts), not
@@ -53,17 +53,15 @@ Start with the file that owns the change:
 Preserve the `project` and `project-effect` namespaces, diagnostics, and options.
 [`test/policy.test.mjs`](test/policy.test.mjs) protects config composition and
 compiled-plugin behavior; the other `test/*.test.mjs` files cover focused rule
-contracts and integration. `npm test` also runs the unchanged upstream RuleTester
-cases. Do not edit generated `dist/` directly.
+contracts and integration. `npm test` also runs the RuleTester cases beside each
+rule in `src/plugin/**/*.test.ts`. Do not edit generated `dist/` directly.
 
-Follow [Update the anti-slop pin](docs/update-upstream.md) for candidate revisions.
-[Upstream provenance and local differences](UPSTREAM.md) explains retained ports,
-portable policy decisions, and the ancestry limitation. Never patch vendored bytes
-locally.
+[Policy decisions](docs/policy-decisions.md) records portable choices and the
+limits of custom-rule analysis.
 
 ## Licenses
 
 [LICENSE](LICENSE) covers project-owned material.
-[LICENSE.anti-slop](LICENSE.anti-slop) covers pinned and adapted upstream code.
-[LICENSE.eslint-stylistic](LICENSE.eslint-stylistic) preserves the spacing engine's
-notices. All three ship with the package.
+[LICENSE.anti-slop](LICENSE.anti-slop) and
+[LICENSE.eslint-stylistic](LICENSE.eslint-stylistic) cover code derived from
+those projects; [NOTICE.md](NOTICE.md) says which. All ship with the package.

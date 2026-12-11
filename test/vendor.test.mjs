@@ -106,23 +106,6 @@ export default defineConfig({ extends: [policy, effectConfig] })
   NodeAssert.equal(accepted.status, 0, accepted.stdout + accepted.stderr)
 }
 
-function assertBuildAssets(destination, build) {
-  for (const asset of [
-    "vendor/anti-slop/LICENSE",
-    "vendor/anti-slop/src/vendor/eslint-stylistic/LICENSE",
-    "vendor/anti-slop/src/vendor/eslint-stylistic/UPSTREAM.md",
-    "vendor/anti-slop/src/vendor/eslint-stylistic/padding-line-options.d.ts",
-  ]) {
-    const bytes = NodeFS.readFileSync(NodePath.join(root, "src", asset))
-    NodeAssert.deepEqual(
-      NodeFS.readFileSync(NodePath.join(destination, "dist", asset)),
-      bytes,
-    )
-    NodeAssert.equal(build.outputs[asset], sha256(bytes))
-    NodeAssert.equal(build.inputs[`src/${asset}`], sha256(bytes))
-  }
-}
-
 NodeTest.test(
   "exports a usable, stripped snapshot with byte-addressed provenance",
   (context) => {
@@ -151,8 +134,7 @@ NodeTest.test(
       "LICENSE",
       "LICENSE.anti-slop",
       "LICENSE.eslint-stylistic",
-      "UPSTREAM-SOURCE.json",
-      "UPSTREAM.md",
+      "NOTICE.md",
     ]) {
       NodeAssert.deepEqual(
         NodeFS.readFileSync(NodePath.join(destination, file)),
@@ -188,8 +170,6 @@ NodeTest.test(
       ),
       build.outputs,
     )
-
-    assertBuildAssets(destination, build)
 
     const status = NodeChildProcess.execFileSync(
       "git",
@@ -229,64 +209,43 @@ NodeTest.test(
   },
 )
 
-NodeTest.test(
-  "refuses changed build inputs, changed outputs, and modified upstream bytes",
-  (context) => {
-    const temporary = NodeFS.mkdtempSync(
-      NodePath.join(NodeOS.tmpdir(), "lint-policy-integrity-"),
-    )
+NodeTest.test("refuses changed build inputs and changed outputs", (context) => {
+  const temporary = NodeFS.mkdtempSync(
+    NodePath.join(NodeOS.tmpdir(), "lint-policy-integrity-"),
+  )
 
-    context.after(() =>
-      NodeFS.rmSync(temporary, { recursive: true, force: true }),
-    )
-    const producer = NodePath.join(temporary, "producer")
+  context.after(() =>
+    NodeFS.rmSync(temporary, { recursive: true, force: true }),
+  )
+  const producer = NodePath.join(temporary, "producer")
 
-    for (const entry of [
-      "src",
-      "scripts",
-      "tools",
-      "dist",
-      "tsconfig.json",
-      "package.json",
-      "package-lock.json",
-      "UPSTREAM-SOURCE.json",
-      "LICENSE.anti-slop",
-      "LICENSE.eslint-stylistic",
-    ]) {
-      NodeFS.cpSync(
-        NodePath.join(root, entry),
-        NodePath.join(producer, entry),
-        { recursive: true },
-      )
-    }
+  for (const entry of [
+    "src",
+    "scripts",
+    "tools",
+    "dist",
+    "tsconfig.json",
+    "package.json",
+    "package-lock.json",
+  ]) {
+    NodeFS.cpSync(NodePath.join(root, entry), NodePath.join(producer, entry), {
+      recursive: true,
+    })
+  }
 
-    const destination = NodePath.join(temporary, "snapshot")
+  const destination = NodePath.join(temporary, "snapshot")
 
-    for (const [file, expected] of [
-      ["src/config.ts", "Build inputs changed"],
-      ["dist/config.js", "Compiled output changed"],
-      [
-        "dist/vendor/anti-slop/src/vendor/eslint-stylistic/padding-line-options.d.ts",
-        "Compiled output changed",
-      ],
-      [
-        "dist/vendor/anti-slop/src/vendor/eslint-stylistic/LICENSE",
-        "Compiled output changed",
-      ],
-      ["LICENSE.eslint-stylistic", "ESLint Stylistic license differs"],
-      [
-        "src/vendor/anti-slop/src/rules/no-array-filter-map.ts",
-        "Upstream integrity mismatch",
-      ],
-    ]) {
-      const path = NodePath.join(producer, file)
-      const original = NodeFS.readFileSync(path)
-      NodeFS.appendFileSync(path, "\n// changed\n")
-      const result = runExporter(producer, destination)
-      NodeAssert.equal(result.status, 1, result.stdout + result.stderr)
-      NodeAssert.ok(result.stderr.includes(expected), result.stderr)
-      NodeAssert.equal(NodeFS.existsSync(destination), false)
-      NodeFS.writeFileSync(path, original)
-    }
-  },
-)
+  for (const [file, expected] of [
+    ["src/config.ts", "Build inputs changed"],
+    ["dist/config.js", "Compiled output changed"],
+  ]) {
+    const path = NodePath.join(producer, file)
+    const original = NodeFS.readFileSync(path)
+    NodeFS.appendFileSync(path, "\n// changed\n")
+    const result = runExporter(producer, destination)
+    NodeAssert.equal(result.status, 1, result.stdout + result.stderr)
+    NodeAssert.ok(result.stderr.includes(expected), result.stderr)
+    NodeAssert.equal(NodeFS.existsSync(destination), false)
+    NodeFS.writeFileSync(path, original)
+  }
+})

@@ -2,7 +2,6 @@ import {
   defineRule,
   type ESTree,
   type Options,
-  type Scope,
   type SourceCode,
   type Variable,
 } from "@oxlint/plugins"
@@ -13,6 +12,7 @@ import {
   literalStringValue,
   unwrapExpression,
 } from "../shared/ast.ts"
+import { resolveVariable as resolveScopeVariable } from "../shared/scope.ts"
 
 const RUNTIME_PROPERTIES = new Set(["platform", "arch"])
 
@@ -64,17 +64,9 @@ function resolveVariable(
   sourceCode: SourceCode,
   identifier: ESTree.Node,
 ): Variable | null {
-  if (identifier.type !== "Identifier") return null
-  let scope: Scope | null = sourceCode.getScope(identifier)
-
-  while (scope !== null) {
-    const variable = scope.set.get(identifier.name)
-
-    if (variable !== undefined) return variable
-    scope = scope.upper
-  }
-
-  return null
+  return identifier.type === "Identifier"
+    ? resolveScopeVariable(sourceCode, identifier)
+    : null
 }
 
 function isUnshadowedGlobal(

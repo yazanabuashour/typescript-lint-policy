@@ -46,6 +46,5 @@ export function sourceHashes() {
     "tsconfig.json",
     "package.json",
     "package-lock.json",
-    "UPSTREAM-SOURCE.json",
   ])
 }

@@ -4,7 +4,7 @@ import {
   isMatchPatternObject,
   isStringLiteral,
   propertyName,
-} from "../../vendor/anti-slop/src/effect/shared/tagged-values.ts"
+} from "./tagged-values.ts"
 
 function isPlainProperty(
   property: ESTree.ObjectPropertyKind,

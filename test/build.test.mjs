@@ -15,7 +15,6 @@ function copyProducer(producer) {
     "tsconfig.json",
     "package.json",
     "package-lock.json",
-    "UPSTREAM-SOURCE.json",
   ]) {
     NodeFS.cpSync(NodePath.join(root, entry), NodePath.join(producer, entry), {
       recursive: true,
