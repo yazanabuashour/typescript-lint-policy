@@ -29,8 +29,11 @@ assumed registry release.
 - `no-shape-in-symbol-names`
 - `require-readable-spacing`
 
-The optional Effect plugin directly imports `no-service-constructor-imports`
-and `no-manual-tagged-construction`. Local ports of `no-manual-effect-error-tag`
+The optional Effect plugin directly imports `no-service-constructor-imports`.
+`no-manual-tagged-construction` is a local port: Oxlint types methods and
+accessors separately from plain properties, which upstream's helper call rejects.
+
+Local ports of `no-manual-effect-error-tag`
 and `no-manual-tag-comparison` retain upstream metadata and tag-detection helpers
 but treat every nested function, including declarations, as a handler boundary.
 Upstream's handler helper skips function declarations and misattributes their

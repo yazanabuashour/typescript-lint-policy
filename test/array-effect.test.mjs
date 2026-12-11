@@ -9,17 +9,32 @@ for (const [rule, messageId, code] of [
     'Effect.catchAll(error => error._tag === "NotFound" ? recover : fail);',
   ],
   ["no-manual-tag-comparison", "manualComparison", 'value._tag === "Ready";'],
-  [
-    "no-manual-tagged-construction",
-    "manualConstruction",
-    'const value = { _tag: "Ready" };',
-  ],
 ]) {
   tester.run(`project-effect/${rule}`, effectPlugin.rules[rule], {
     valid: [],
     invalid: [{ code, errors: [{ messageId }], output: null }],
   })
 }
+
+tester.run(
+  "project-effect/no-manual-tagged-construction",
+  effectPlugin.rules["no-manual-tagged-construction"],
+  {
+    valid: [
+      'Match.when({ _tag: "Ready" }, handleReady);',
+      'Match.not({ "_tag": "Pending" });',
+      "({ _tag: tag, value });",
+    ],
+    invalid: [
+      'const value = { _tag: "Ready", payload };',
+      'const value = { ["_tag"]: "Ready" };',
+    ].map((code) => ({
+      code,
+      errors: [{ messageId: "manualConstruction" }],
+      output: null,
+    })),
+  },
+)
 
 tester.run(
   "project-effect/prefer-effect-match",

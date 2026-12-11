@@ -7,8 +7,6 @@
     "src/effect/rules/no-manual-effect-error-tag.ts": "41434abb14bdb73760a2dfa4121b9e037f3ca741b0530c4f04d36f3a9e1041fd",
     "src/effect/rules/no-manual-tag-comparison.test.ts": "9508049fa5f07a7e6b2e21f08514f2089e49339382d5f32c38cf6b417a76ecc5",
     "src/effect/rules/no-manual-tag-comparison.ts": "f1e7c36b878f872b3cd4482e751bede505aafc21dabf93353a16e1c305bdb0bb",
-    "src/effect/rules/no-manual-tagged-construction.test.ts": "e189b89fc7e18ac74b4070b3852aaffeb2749d6bfb1a45b9c81f0fc6e7899bc7",
-    "src/effect/rules/no-manual-tagged-construction.ts": "fc264fcbd8b2809f458ac11fd33f242ccc9cfbc4b605cee85ce490c9dd1d8f44",
     "src/effect/rules/no-service-constructor-imports.test.ts": "d9f70f735154695d75b81c995884d0fed52bc3ea2c4ab6b947598cf91c9ea918",
     "src/effect/rules/no-service-constructor-imports.ts": "c397d1132329fbe82213dda80059c86acb99f0fe243e59615f615a86069c6fb1",
     "src/effect/rules/prefer-effect-match.test.ts": "bb6fbc34a2ee094d196555af6150d5f65c9b8b498f0c1d89edfbe631d9a58f97",

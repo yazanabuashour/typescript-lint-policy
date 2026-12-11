@@ -1,5 +1,8 @@
 import { defineRule } from "@oxlint/plugins";
-import { isMatchPatternObject, isStringLiteral, propertyName, } from "../shared/tagged-values.js";
+import { isMatchPatternObject, isStringLiteral, propertyName, } from "../../vendor/anti-slop/src/effect/shared/tagged-values.js";
+function isPlainProperty(property) {
+    return (property.type === "Property" && !property.method && property.kind === "init");
+}
 export const noManualTaggedConstructionRule = defineRule({
     meta: {
         type: "problem",
@@ -15,7 +18,7 @@ export const noManualTaggedConstructionRule = defineRule({
             ObjectExpression(node) {
                 if (isMatchPatternObject(node))
                     return;
-                const tag = node.properties.find((property) => property.type === "Property" &&
+                const tag = node.properties.find((property) => isPlainProperty(property) &&
                     propertyName(property) === "_tag" &&
                     isStringLiteral(property.value));
                 if (tag !== undefined) {
