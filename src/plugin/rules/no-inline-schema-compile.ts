@@ -2,6 +2,7 @@ import { defineRule, type ESTree } from "@oxlint/plugins"
 
 import {
   getMemberPropertyName,
+  hasAsciiEscape,
   isIdentifier,
   unwrapExpression,
 } from "../shared/ast.ts"
@@ -121,6 +122,9 @@ export const noInlineSchemaCompileRule = defineRule({
     return {
       before() {
         functionDepth = 0
+        const text = context.sourceCode.text
+
+        return text.includes("Schema") || hasAsciiEscape(text)
       },
       FunctionDeclaration() {
         functionDepth++

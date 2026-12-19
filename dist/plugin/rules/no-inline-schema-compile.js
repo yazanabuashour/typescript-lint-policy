@@ -1,5 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
-import { getMemberPropertyName, isIdentifier, unwrapExpression, } from "../shared/ast.js";
+import { getMemberPropertyName, hasAsciiEscape, isIdentifier, unwrapExpression, } from "../shared/ast.js";
 const COMPILER_METHODS = new Set([
     "is",
     "asserts",
@@ -85,6 +85,8 @@ export const noInlineSchemaCompileRule = defineRule({
         return {
             before() {
                 functionDepth = 0;
+                const text = context.sourceCode.text;
+                return text.includes("Schema") || hasAsciiEscape(text);
             },
             FunctionDeclaration() {
                 functionDepth++;

@@ -21,6 +21,7 @@ tester.run("project/require-readable-spacing", requireReadableSpacingRule, {
     "function f() {\n// return docs\nreturn 1;\n}",
     "const a = 1;\n\n\nconst b = 2;",
     "switch (x) { case 1: case 2: go(); break; default: stop(); }",
+    "function f() {\nconst g = (() => {});\nconst x = 1;\n}",
   ],
   invalid: [
     {
@@ -82,6 +83,11 @@ tester.run("project/require-readable-spacing", requireReadableSpacingRule, {
     {
       code: "function f() {\nfoo();\nwhile (ok) go();\n}",
       output: "function f() {\nfoo();\n\nwhile (ok) go();\n}",
+      errors: [error],
+    },
+    {
+      code: "function f() {\nconst g = () => {};\nconst x = 1;\n}",
+      output: "function f() {\nconst g = () => {};\n\nconst x = 1;\n}",
       errors: [error],
     },
   ],

@@ -1,6 +1,6 @@
 import type { ESTree } from "@oxlint/plugins"
 
-import { childNodes, type VisitorKeys } from "./ast.ts"
+import { forEachChildNode, type VisitorKeys } from "./ast.ts"
 
 function inferTypeParameter(
   name: string,
@@ -12,13 +12,14 @@ function inferTypeParameter(
   if (node.type === "TSInferType" && node.typeParameter.name.name === name)
     return node.typeParameter
 
-  for (const child of childNodes(node, visitorKeys)) {
-    const parameter = inferTypeParameter(name, child, visitorKeys)
+  let found: ESTree.TSTypeParameter | null = null
 
-    if (parameter !== null) return parameter
-  }
+  forEachChildNode(node, visitorKeys, (child) => {
+    if (found !== null) return
+    found = inferTypeParameter(name, child, visitorKeys)
+  })
 
-  return null
+  return found
 }
 
 /** Find the nearest lexical type parameter and the scope where it binds. */

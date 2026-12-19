@@ -1,18 +1,10 @@
-import type { Comment, ESTree, Context as RuleContext, SourceCode, Token as SyntaxToken } from "@oxlint/plugins";
+import type { ESTree, Context as RuleContext, SourceCode } from "@oxlint/plugins";
 type ASTNode = ESTree.Node;
-type Token = SyntaxToken | Comment;
-type PaddingLines = [Token, Token][];
-declare function verifyForAny(): void;
-declare function verifyForAlways(context: RuleContext, prevNode: ASTNode, nextNode: ASTNode, paddingLines: PaddingLines): void;
-/** Blank-line policies, each with a `verify` that reports and fixes violations. */
-export declare const paddingTypes: {
-    any: {
-        verify: typeof verifyForAny;
-    };
-    always: {
-        verify: typeof verifyForAlways;
-    };
-};
-/** Token pairs with at least one blank line between them; comments split runs. */
-export declare function getPaddingLineSequences(prevNode: ASTNode, nextNode: ASTNode, sourceCode: SourceCode): PaddingLines;
+/** Fast text check proving at least one blank line immediately follows prevNode before any token or comment. */
+export declare function hasFastBlankLineBetween(prevNode: ASTNode, nextNode: ASTNode, text: string): boolean;
+/** Return whether at least one blank line separates adjacent statements, splitting runs on comments. */
+export declare function hasPaddingLineBetween(prevNode: ASTNode, nextNode: ASTNode, sourceCode: SourceCode, hasExoticNewlines: boolean): boolean;
+/** Report a missing blank line and insert one after any trailing comments of `prevNode`. */
+export declare function reportMissingBlankLine(context: RuleContext, prevNode: ASTNode, nextNode: ASTNode): void;
+export type BlankLinePolicy = "any" | "always";
 export {};

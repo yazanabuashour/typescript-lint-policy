@@ -48,6 +48,16 @@ function broadKeyVisitor(
   }
 }
 
+const UNKNOWN_TARGET: WideningTarget = { kind: "unknown" }
+
+const OBJECT_TARGET: WideningTarget = { kind: "object" }
+
+const OPEN_DICTIONARY_TARGET: WideningTarget = { kind: "open dictionary" }
+
+const ANONYMOUS_OBJECT_TARGET: WideningTarget = { kind: "anonymous object" }
+
+const GENERIC_CONTAINER_TARGET: WideningTarget = { kind: "generic container" }
+
 function broadTargetVisitor(
   environment: TypeEnvironment,
 ): ResolvedTypeVisitor<WideningTarget | null> {
@@ -58,21 +68,21 @@ function broadTargetVisitor(
 
     if (unwrapped !== type) return resolve(unwrapped, visit)
 
-    if (unwrapped.type === "TSUnknownKeyword") return { kind: "unknown" }
+    if (unwrapped.type === "TSUnknownKeyword") return UNKNOWN_TARGET
 
-    if (unwrapped.type === "TSObjectKeyword") return { kind: "object" }
+    if (unwrapped.type === "TSObjectKeyword") return OBJECT_TARGET
 
     if (unwrapped.type === "TSTypeLiteral") {
       return unwrapped.members.some(
         (member) => member.type === "TSIndexSignature",
       )
-        ? { kind: "open dictionary" }
+        ? OPEN_DICTIONARY_TARGET
         : null
     }
 
     if (unwrapped.type === "TSMappedType") {
       return resolve(unwrapped.constraint, classifyKey)
-        ? { kind: "open dictionary" }
+        ? OPEN_DICTIONARY_TARGET
         : null
     }
 
@@ -91,7 +101,7 @@ function broadTargetVisitor(
       const key = unwrapped.typeArguments?.params[0]
 
       return key === undefined || resolve(key, classifyKey)
-        ? { kind: "open dictionary" }
+        ? OPEN_DICTIONARY_TARGET
         : null
     }
 
@@ -101,42 +111,65 @@ function broadTargetVisitor(
 
 export function classifyWideningTarget(
   type: ESTree.TSType,
-  environment: TypeEnvironment,
+  getEnvironment: () => TypeEnvironment,
+  fileMayHaveTypeAlias = true,
 ): WideningTarget | null {
   const unwrapped = unwrapTransparentType(type)
+
+  if (unwrapped.type === "TSUnknownKeyword") return UNKNOWN_TARGET
+
+  if (unwrapped.type === "TSObjectKeyword") return OBJECT_TARGET
 
   if (unwrapped.type === "TSTypeLiteral") {
     return unwrapped.members.some(
       (member) => member.type === "TSIndexSignature",
     )
-      ? { kind: "open dictionary" }
+      ? OPEN_DICTIONARY_TARGET
       : unwrapped.members.length > 0
-        ? { kind: "anonymous object" }
+        ? ANONYMOUS_OBJECT_TARGET
         : null
   }
 
-  if (unwrapped.type === "TSMappedType") return { kind: "open dictionary" }
+  if (unwrapped.type === "TSMappedType") return OPEN_DICTIONARY_TARGET
 
-  const name =
-    unwrapped.type === "TSTypeReference" ? typeReferenceName(unwrapped) : null
+  if (unwrapped.type !== "TSTypeReference") return null
 
-  if (
-    name !== null &&
-    unwrapped.type === "TSTypeReference" &&
-    TRANSPARENT_WRAPPERS.has(name) &&
-    isBuiltIn(name, unwrapped, environment)
-  ) {
+  const name = typeReferenceName(unwrapped)
+
+  if (name === null) return null
+
+  const isTransparentWrapper = TRANSPARENT_WRAPPERS.has(name)
+
+  if (!fileMayHaveTypeAlias) {
+    if (isTransparentWrapper) {
+      const wrapped = unwrapped.typeArguments?.params[0]
+
+      if (wrapped === undefined) return null
+      const inner = classifyWideningTarget(wrapped, getEnvironment, false)
+
+      return inner !== null && isBuiltIn(name, unwrapped, getEnvironment())
+        ? inner
+        : null
+    }
+
+    if (name !== "Record") return null
+  }
+
+  const environment = getEnvironment()
+
+  if (isTransparentWrapper && isBuiltIn(name, unwrapped, environment)) {
     const wrapped = unwrapped.typeArguments?.params[0]
 
     return wrapped === undefined
       ? null
-      : classifyWideningTarget(wrapped, environment)
+      : classifyWideningTarget(wrapped, getEnvironment, fileMayHaveTypeAlias)
   }
 
-  const alias =
-    name === null
-      ? null
-      : visibleTypeAlias(name, unwrapped, environment.typeAliases)
+  if (name !== "Record" && !environment.typeAliases.aliasNames.has(name)) {
+    return null
+  }
+
+  const alias = visibleTypeAlias(name, unwrapped, environment.typeAliases)
 
   const resolved = resolveType(
     unwrapped,
@@ -146,7 +179,7 @@ export function classifyWideningTarget(
 
   if ((alias?.typeParameters?.params.length ?? 0) > 0) {
     return resolved?.kind === "open dictionary"
-      ? { kind: "generic container" }
+      ? GENERIC_CONTAINER_TARGET
       : null
   }
 

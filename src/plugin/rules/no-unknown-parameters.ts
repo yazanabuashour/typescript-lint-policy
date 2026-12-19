@@ -5,9 +5,10 @@ import {
 } from "../shared/function-parameters.ts"
 import {
   createTypeAliasEnvironment,
+  resolvesToKeywordType,
   type TypeAliasEnvironment,
 } from "../shared/type-alias-resolution.ts"
-import { resolvesToUnknown } from "../shared/unknown-types.ts"
+import { mayHaveTypeAliasDeclaration } from "../shared/type-bindings.ts"
 
 type ParameterOwner =
   | ESTree.ArrowFunctionExpression
@@ -33,9 +34,19 @@ export const noUnknownParametersRule = defineRule({
   },
   createOnce(context) {
     let environment: TypeAliasEnvironment | null = null
+    let fileMayHaveTypeAlias = false
+
+    const getEnvironment = (): TypeAliasEnvironment => {
+      environment ??= createTypeAliasEnvironment(
+        context.sourceCode.ast,
+        context.sourceCode.visitorKeys,
+        context.sourceCode.text,
+      )
+
+      return environment
+    }
 
     const checkParameters = (node: ParameterOwner) => {
-      if (environment === null) return
       const predicate = node.returnType?.typeAnnotation
 
       for (const parameter of node.params) {
@@ -43,7 +54,12 @@ export const noUnknownParametersRule = defineRule({
 
         if (
           !annotation ||
-          !resolvesToUnknown(annotation.typeAnnotation, environment)
+          !resolvesToKeywordType(
+            annotation.typeAnnotation,
+            "TSUnknownKeyword",
+            getEnvironment,
+            fileMayHaveTypeAlias,
+          )
         )
           continue
         const name = functionParameterBindingName(parameter, context.sourceCode)
@@ -65,11 +81,17 @@ export const noUnknownParametersRule = defineRule({
     }
 
     return {
-      Program(node) {
-        environment = createTypeAliasEnvironment(
-          node,
-          context.sourceCode.visitorKeys,
-        )
+      before() {
+        environment = null
+        const text = context.sourceCode.text
+
+        if (!text.includes("unknown")) return false
+        fileMayHaveTypeAlias = mayHaveTypeAliasDeclaration(text)
+
+        return true
+      },
+      after() {
+        environment = null
       },
       ArrowFunctionExpression: checkParameters,
       FunctionDeclaration: checkParameters,

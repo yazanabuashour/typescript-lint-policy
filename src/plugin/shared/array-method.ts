@@ -14,24 +14,24 @@ export function resolveArrayBinding(
     : null
 }
 
-/** Read static method names, including computed string literals, without evaluating expressions. */
-export function arrayMethodTarget(
+/** Match a static method name (including computed string literals) against an allowed set without allocating on misses. */
+export function matchArrayMethod(
   node: ESTree.Node,
+  names: ReadonlySet<string>,
 ): { readonly name: string; readonly object: ESTree.Node } | null {
   node = unwrapExpression(node)
 
   if (node.type !== "MemberExpression") return null
   const property = node.property
 
-  if (!node.computed && property.type === "Identifier") {
-    return { name: property.name, object: node.object }
-  }
+  const name =
+    !node.computed && property.type === "Identifier"
+      ? property.name
+      : node.computed
+        ? literalStringValue(property)
+        : null
 
-  const computedName = node.computed ? literalStringValue(property) : null
-
-  if (computedName !== null) return { name: computedName, object: node.object }
-
-  return null
+  return name !== null && names.has(name) ? { name, object: node.object } : null
 }
 
 function isArrayAnnotation(type: ESTree.TSType): boolean {
@@ -51,6 +51,17 @@ function isArrayAnnotation(type: ESTree.TSType): boolean {
   )
 }
 
+const ARRAY_RETURNING_METHODS = new Set([
+  "map",
+  "filter",
+  "flatMap",
+  "slice",
+  "concat",
+  "toSorted",
+  "toReversed",
+  "toSpliced",
+])
+
 /** Recognize local array evidence; unknown receivers and iterator pipelines are deliberately excluded. */
 export function isKnownArrayExpression(
   sourceCode: SourceCode,
@@ -62,20 +73,10 @@ export function isKnownArrayExpression(
   if (node.type === "ArrayExpression") return true
 
   if (node.type === "CallExpression") {
-    const method = arrayMethodTarget(node.callee)
+    const method = matchArrayMethod(node.callee, ARRAY_RETURNING_METHODS)
 
     return (
       method !== null &&
-      [
-        "map",
-        "filter",
-        "flatMap",
-        "slice",
-        "concat",
-        "toSorted",
-        "toReversed",
-        "toSpliced",
-      ].includes(method.name) &&
       isKnownArrayExpression(sourceCode, method.object, visited)
     )
   }

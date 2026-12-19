@@ -29,13 +29,55 @@ function getReportLoc(node, sourceCode) {
         },
     };
 }
-function verifyForAny() {
-    // Any spacing is allowed.
+/** Fast text check proving at least one blank line immediately follows prevNode before any token or comment. */
+export function hasFastBlankLineBetween(prevNode, nextNode, text) {
+    let newlines = 0;
+    for (let index = prevNode.end; index < nextNode.start; index += 1) {
+        const code = text.charCodeAt(index);
+        if (code === 10) {
+            newlines += 1;
+            if (newlines >= 2)
+                return true;
+            continue;
+        }
+        if (code === 32 || code === 9 || code === 13)
+            continue;
+        return false;
+    }
+    return false;
 }
-// The fix inserts the blank line after any trailing comments of `prevNode`.
-function verifyForAlways(context, prevNode, nextNode, paddingLines) {
-    if (paddingLines.length > 0)
-        return;
+/** Return whether at least one blank line separates adjacent statements, splitting runs on comments. */
+export function hasPaddingLineBetween(prevNode, nextNode, sourceCode, hasExoticNewlines) {
+    const text = sourceCode.text;
+    if (!hasExoticNewlines) {
+        let newlines = 0;
+        for (let index = prevNode.end; index < nextNode.start; index += 1) {
+            if (text.charCodeAt(index) === 10) {
+                newlines += 1;
+                if (newlines >= 2)
+                    break;
+            }
+        }
+        if (newlines < 2 && text.charCodeAt(prevNode.end - 1) !== 59)
+            return false;
+    }
+    let prevToken = getActualLastToken(prevNode, sourceCode);
+    if (nextNode.loc.start.line - prevToken.loc.end.line < 2)
+        return false;
+    do {
+        const token = sourceCode.getTokenAfter(prevToken, {
+            includeComments: true,
+        });
+        if (token === null)
+            throw new Error("Padding rule invariant: statement token is missing");
+        if (token.loc.start.line - prevToken.loc.end.line >= 2)
+            return true;
+        prevToken = token;
+    } while (prevToken.range[0] < nextNode.range[0]);
+    return false;
+}
+/** Report a missing blank line and insert one after any trailing comments of `prevNode`. */
+export function reportMissingBlankLine(context, prevNode, nextNode) {
     context.report({
         node: nextNode,
         messageId: "expectedBlankLine",
@@ -58,27 +100,4 @@ function verifyForAlways(context, prevNode, nextNode, paddingLines) {
             return fixer.insertTextAfter(prevToken, insertText);
         },
     });
-}
-/** Blank-line policies, each with a `verify` that reports and fixes violations. */
-export const paddingTypes = {
-    any: { verify: verifyForAny },
-    always: { verify: verifyForAlways },
-};
-/** Token pairs with at least one blank line between them; comments split runs. */
-export function getPaddingLineSequences(prevNode, nextNode, sourceCode) {
-    const pairs = [];
-    let prevToken = getActualLastToken(prevNode, sourceCode);
-    if (nextNode.loc.start.line - prevToken.loc.end.line >= 2) {
-        do {
-            const token = sourceCode.getTokenAfter(prevToken, {
-                includeComments: true,
-            });
-            if (token === null)
-                throw new Error("Padding rule invariant: statement token is missing");
-            if (token.loc.start.line - prevToken.loc.end.line >= 2)
-                pairs.push([prevToken, token]);
-            prevToken = token;
-        } while (prevToken.range[0] < nextNode.range[0]);
-    }
-    return pairs;
 }

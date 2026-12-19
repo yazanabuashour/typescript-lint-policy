@@ -15,17 +15,68 @@ function isToolDirective(comment: Comment): boolean {
   )
 }
 
-function exportedDocs(sourceCode: SourceCode): Set<Comment> {
+function isWhitespaceOnly(text: string, start: number, end: number): boolean {
+  for (let index = start; index < end; index += 1) {
+    const code = text.charCodeAt(index)
+
+    if (
+      code === 32 ||
+      code === 9 ||
+      code === 10 ||
+      code === 13 ||
+      code === 11 ||
+      code === 12
+    )
+      continue
+
+    if (code <= 127) return false
+
+    return text.slice(index, end).trim().length === 0
+  }
+
+  return true
+}
+
+function lastCommentBefore(
+  comments: readonly Comment[],
+  text: string,
+  targetStart: number,
+): Comment | null {
+  let low = 0
+  let high = comments.length
+
+  while (low < high) {
+    const mid = (low + high) >>> 1
+    const comment = comments[mid]
+
+    if (comment !== undefined && comment.end <= targetStart) low = mid + 1
+    else high = mid
+  }
+
+  const candidate = comments[low - 1]
+
+  if (
+    candidate === undefined ||
+    !isWhitespaceOnly(text, candidate.end, targetStart)
+  ) {
+    return null
+  }
+
+  return candidate
+}
+
+function exportedDocs(
+  sourceCode: SourceCode,
+  comments: readonly Comment[],
+): Set<Comment> {
   const docs = new Set<Comment>()
+  const text = sourceCode.text
 
   const addDoc = (node: ESTree.Node) => {
     const anchor = ("decorators" in node && node.decorators?.[0]) || node
-    const comment = sourceCode.getCommentsBefore(anchor).at(-1)
+    const comment = lastCommentBefore(comments, text, anchor.start)
 
-    if (
-      comment?.type === "Block" &&
-      sourceCode.getText(comment).startsWith("/**")
-    ) {
+    if (comment?.type === "Block" && text.startsWith("/**", comment.start)) {
       docs.add(comment)
     }
   }
@@ -81,6 +132,79 @@ function exportedDocs(sourceCode: SourceCode): Set<Comment> {
   return docs
 }
 
+const ADJACENT_LINE_COMMENT =
+  /\/\/[^\r\n\u2028\u2029]*(?:\r\n|[\r\n\u2028\u2029])[^\S\r\n\u2028\u2029]*\/\//u
+
+function hasLineBreak(text: string): boolean {
+  return (
+    text.includes("\n") ||
+    text.includes("\r") ||
+    text.includes("\u2028") ||
+    text.includes("\u2029")
+  )
+}
+
+function hasMultilineBlockCommentText(text: string): boolean {
+  let cursor = text.indexOf("/*")
+
+  while (cursor !== -1) {
+    const close = text.indexOf("*/", cursor + 2)
+
+    if (close === -1) return true
+
+    for (let index = cursor + 2; index < close; index += 1) {
+      const code = text.charCodeAt(index)
+
+      if (code === 10 || code === 13 || code === 0x2028 || code === 0x2029) {
+        return true
+      }
+    }
+
+    cursor = text.indexOf("/*", close + 1)
+  }
+
+  return false
+}
+
+function mayHaveMultilineComment(text: string): boolean {
+  if (hasMultilineBlockCommentText(text)) return true
+
+  return text.includes("//") && ADJACENT_LINE_COMMENT.test(text)
+}
+
+function isSingleLineGap(
+  text: string,
+  previousEnd: number,
+  nextStart: number,
+): boolean {
+  let newlines = 0
+
+  for (let index = previousEnd; index < nextStart; index += 1) {
+    const code = text.charCodeAt(index)
+
+    if (code === 10 || code === 13 || code === 0x2028 || code === 0x2029) {
+      if (
+        code === 13 &&
+        index + 1 < nextStart &&
+        text.charCodeAt(index + 1) === 10
+      ) {
+        index += 1
+      }
+
+      newlines += 1
+
+      if (newlines > 1) return false
+      continue
+    }
+
+    if (code === 32 || code === 9 || code === 11 || code === 12) continue
+
+    if (code <= 127 || text[index]?.trim().length !== 0) return false
+  }
+
+  return newlines === 1
+}
+
 /** Limit prose to one physical line; preserve public API docs, tool directives, and legal notices. */
 export const noMultilineCommentsRule = defineRule({
   meta: {
@@ -95,60 +219,88 @@ export const noMultilineCommentsRule = defineRule({
     },
     schema: [],
   },
-  create(context) {
+  createOnce(context) {
     return {
+      before() {
+        return mayHaveMultilineComment(context.sourceCode.text)
+      },
       "Program:exit"() {
         const sourceCode = context.sourceCode
-        const docs = exportedDocs(sourceCode)
         const comments = sourceCode.getAllComments()
+
+        if (comments.length === 0) return
+
+        const text = sourceCode.text
+        let docs: Set<Comment> | null = null
+
+        const isExportedDoc = (comment: Comment): boolean => {
+          if (!comment.value.startsWith("*")) return false
+
+          docs ??= exportedDocs(sourceCode, comments)
+
+          return docs.has(comment)
+        }
 
         for (let index = 0; index < comments.length; index += 1) {
           const first = comments[index]
 
-          if (!first) continue
-          const run = [first]
+          if (!first || first.type === "Shebang") continue
 
-          if (first.type === "Line" && !isToolDirective(first)) {
-            while (true) {
-              const next = comments[index + 1]
-              const previous = run.at(-1)
+          if (first.type === "Block") {
+            if (!hasLineBreak(first.value)) continue
 
-              if (
-                !next ||
-                !previous ||
-                next.type !== "Line" ||
-                isToolDirective(next) ||
-                next.loc.start.line !== previous.loc.end.line + 1 ||
-                sourceCode.text.slice(previous.end, next.start).trim()
-              )
-                break
-              run.push(next)
-              index += 1
-            }
+            if (
+              legalNotice.test(first.value) ||
+              isToolDirective(first) ||
+              isExportedDoc(first)
+            )
+              continue
+
+            context.report({
+              loc: first.loc,
+              messageId: "multiline",
+            })
+            continue
           }
 
-          if (legalNotice.test(run.map((comment) => comment.value).join("\n")))
-            continue
-
-          const prose = run.filter(
-            (comment) =>
-              !docs.has(comment) &&
-              !isToolDirective(comment) &&
-              comment.type !== "Shebang",
-          )
-
-          const firstProse = prose[0]
-          const lastProse = prose.at(-1)
+          const second = comments[index + 1]
 
           if (
-            !firstProse ||
-            !lastProse ||
-            (prose.length === 1 &&
-              firstProse.loc.start.line === firstProse.loc.end.line)
-          )
+            !second ||
+            second.type !== "Line" ||
+            !isSingleLineGap(text, first.end, second.start) ||
+            isToolDirective(first) ||
+            isToolDirective(second)
+          ) {
             continue
+          }
+
+          let last = second
+
+          let isLegalNotice =
+            legalNotice.test(first.value) || legalNotice.test(second.value)
+
+          index += 1
+
+          while (true) {
+            const next = comments[index + 1]
+
+            if (
+              !next ||
+              next.type !== "Line" ||
+              !isSingleLineGap(text, last.end, next.start) ||
+              isToolDirective(next)
+            )
+              break
+            last = next
+            isLegalNotice ||= legalNotice.test(next.value)
+            index += 1
+          }
+
+          if (isLegalNotice) continue
+
           context.report({
-            loc: { start: firstProse.loc.start, end: lastProse.loc.end },
+            loc: { start: first.loc.start, end: last.loc.end },
             messageId: "multiline",
           })
         }

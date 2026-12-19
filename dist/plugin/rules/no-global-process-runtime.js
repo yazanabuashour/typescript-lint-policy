@@ -1,8 +1,14 @@
 import { defineRule, } from "@oxlint/plugins";
-import { getMemberPropertyName, getPropertyName, literalStringValue, unwrapExpression, } from "../shared/ast.js";
+import { getMemberPropertyName, getPropertyName, hasAsciiEscape, literalStringValue, unwrapExpression, } from "../shared/ast.js";
 import { resolveVariable as resolveScopeVariable } from "../shared/scope.js";
 const RUNTIME_PROPERTIES = new Set(["platform", "arch"]);
 const NODE_OS_MODULES = new Set(["node:os", "os"]);
+const RUNTIME_PROPERTY_TEXT = /\b(?:platform|arch)\b/u;
+function resolvesToImportSpecifier(sourceCode, identifier, specifier) {
+    const variable = resolveVariable(sourceCode, identifier);
+    return (variable !== null &&
+        variable.defs.some((definition) => definition.node === specifier));
+}
 function normalizePath(path) {
     return path.replaceAll("\\", "/");
 }
@@ -51,6 +57,14 @@ function isGlobalProcessObject(sourceCode, node) {
 function runtimeMessage(property) {
     return `Inject a project-owned host ${property} contract instead of reading process.${property} directly.`;
 }
+function mayContainHostRuntime(text) {
+    if ((text.includes("platform") || text.includes("arch")) &&
+        (text.includes("process") || text.includes("os")) &&
+        RUNTIME_PROPERTY_TEXT.test(text)) {
+        return true;
+    }
+    return hasAsciiEscape(text);
+}
 export const noGlobalProcessRuntimeRule = defineRule({
     meta: {
         type: "problem",
@@ -71,61 +85,77 @@ export const noGlobalProcessRuntimeRule = defineRule({
             },
         ],
     },
-    create(context) {
-        const nodeOsNamespaces = new Set();
+    createOnce(context) {
+        const nodeOsNamespaces = new Map();
         const nodeOsRuntimeImports = new Map();
-        const allowed = allowedFiles(context.options);
         function trackImportDeclaration(node) {
             const source = literalStringValue(node.source);
             if (source === null ||
                 !NODE_OS_MODULES.has(source) ||
                 node.importKind === "type")
                 return;
-            const variables = context.sourceCode.getDeclaredVariables(node);
             for (const specifier of node.specifiers) {
-                if (specifier.type === "ImportSpecifier" &&
-                    specifier.importKind === "type")
-                    continue;
-                const variable = variables.find((binding) => binding.name === specifier.local.name);
-                if (variable === undefined)
-                    continue;
                 if (specifier.type === "ImportNamespaceSpecifier" ||
                     specifier.type === "ImportDefaultSpecifier") {
-                    nodeOsNamespaces.add(variable);
+                    nodeOsNamespaces.set(specifier.local.name, specifier);
                     continue;
                 }
+                if (specifier.importKind === "type")
+                    continue;
                 const imported = getPropertyName(specifier.imported);
                 if (imported !== null && RUNTIME_PROPERTIES.has(imported)) {
-                    nodeOsRuntimeImports.set(variable, imported);
+                    nodeOsRuntimeImports.set(specifier.local.name, {
+                        specifier,
+                        property: imported,
+                    });
                 }
             }
         }
         function nodeOsRuntimeCall(callee) {
             const expression = unwrapExpression(callee);
             if (expression?.type === "Identifier") {
-                const variable = resolveVariable(context.sourceCode, expression);
-                return variable === null
-                    ? null
-                    : (nodeOsRuntimeImports.get(variable) ?? null);
+                const tracked = nodeOsRuntimeImports.get(expression.name);
+                if (tracked === undefined)
+                    return null;
+                return resolvesToImportSpecifier(context.sourceCode, expression, tracked.specifier)
+                    ? tracked.property
+                    : null;
             }
-            if (expression?.type !== "MemberExpression")
+            if (expression?.type !== "MemberExpression" ||
+                nodeOsNamespaces.size === 0)
+                return null;
+            const property = getMemberPropertyName(expression);
+            if (property === null || !RUNTIME_PROPERTIES.has(property))
                 return null;
             const object = unwrapExpression(expression.object);
             if (object?.type !== "Identifier")
                 return null;
-            const variable = resolveVariable(context.sourceCode, object);
-            if (variable === null || !nodeOsNamespaces.has(variable))
+            const specifier = nodeOsNamespaces.get(object.name);
+            if (specifier === undefined)
                 return null;
-            const property = getMemberPropertyName(expression);
-            return property !== null && RUNTIME_PROPERTIES.has(property)
+            return resolvesToImportSpecifier(context.sourceCode, object, specifier)
                 ? property
                 : null;
         }
         return {
+            before() {
+                nodeOsNamespaces.clear();
+                nodeOsRuntimeImports.clear();
+                if (context.options.length > 0) {
+                    const allowed = allowedFiles(context.options);
+                    if (allowed.length > 0 &&
+                        isAllowedFile(context.filename, context.cwd, allowed)) {
+                        return false;
+                    }
+                }
+                return mayContainHostRuntime(context.sourceCode.text);
+            },
+            after() {
+                nodeOsNamespaces.clear();
+                nodeOsRuntimeImports.clear();
+            },
             ImportDeclaration: trackImportDeclaration,
             MemberExpression(node) {
-                if (isAllowedFile(context.filename, context.cwd, allowed))
-                    return;
                 const property = getMemberPropertyName(node);
                 if (property === null || !RUNTIME_PROPERTIES.has(property))
                     return;
@@ -134,7 +164,7 @@ export const noGlobalProcessRuntimeRule = defineRule({
                 context.report({ node, message: runtimeMessage(property) });
             },
             CallExpression(node) {
-                if (isAllowedFile(context.filename, context.cwd, allowed))
+                if (nodeOsNamespaces.size === 0 && nodeOsRuntimeImports.size === 0)
                     return;
                 const property = nodeOsRuntimeCall(node.callee);
                 if (property === null)

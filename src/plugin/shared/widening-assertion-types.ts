@@ -4,7 +4,7 @@ import {
   visibleTypeDeclaration,
   type TypeAliasEnvironment,
 } from "./type-alias-resolution.ts"
-import { childNodes } from "./ast.ts"
+import { forEachChildNode } from "./ast.ts"
 
 export type BroadTypeKind = "top" | "object" | "record"
 
@@ -186,7 +186,9 @@ function referenceBindings(
       bindings.push(declaration)
     }
 
-    nodes.push(...childNodes(node, environment.visitorKeys))
+    forEachChildNode(node, environment.visitorKeys, (child) => {
+      nodes.push(child)
+    })
   }
 
   return bindings

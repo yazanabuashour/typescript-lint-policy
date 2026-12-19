@@ -1,4 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
+import { hasAsciiEscape } from "../shared/ast.js";
 import { isInsideBroadEffectHandler, isTagMember, tagMemberFromComparison, } from "./tagged-values.js";
 export const noManualTagComparisonRule = defineRule({
     meta: {
@@ -13,6 +14,10 @@ export const noManualTagComparisonRule = defineRule({
     },
     createOnce(context) {
         return {
+            before() {
+                const text = context.sourceCode.text;
+                return text.includes("_tag") || hasAsciiEscape(text);
+            },
             BinaryExpression(node) {
                 if (tagMemberFromComparison(node) === undefined ||
                     isInsideBroadEffectHandler(node))

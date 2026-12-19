@@ -1,10 +1,11 @@
 import { defineRule } from "@oxlint/plugins"
 import type { ESTree } from "@oxlint/plugins"
+import { hasAsciiEscape } from "../shared/ast.ts"
 
-const FORBIDDEN_SYMBOL_NAME = "shape"
+const FORBIDDEN_SYMBOL_PATTERN = /[sS][hH][aA][pP][eE]/u
 
 function containsForbiddenSymbolName(name: string): boolean {
-  return name.toLowerCase().includes(FORBIDDEN_SYMBOL_NAME)
+  return name.length >= 5 && FORBIDDEN_SYMBOL_PATTERN.test(name)
 }
 
 /** Return whether an identifier names a statically accessed member owned by another value. */
@@ -43,6 +44,11 @@ export const noForbiddenTermInSymbolNamesRule = defineRule({
     }
 
     return {
+      before() {
+        const text = context.sourceCode.text
+
+        return FORBIDDEN_SYMBOL_PATTERN.test(text) || hasAsciiEscape(text)
+      },
       Identifier: reportForbiddenSymbolName,
       PrivateIdentifier: reportForbiddenSymbolName,
       JSXIdentifier: reportForbiddenSymbolName,

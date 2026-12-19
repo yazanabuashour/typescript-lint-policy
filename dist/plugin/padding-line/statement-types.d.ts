@@ -1,7 +1,8 @@
 import type { ESTree, SourceCode } from "@oxlint/plugins";
 type ASTNode = ESTree.Node;
-interface NodeTestObject {
-    test: (node: ASTNode, sourceCode: SourceCode) => boolean;
+export interface NodeTestObject {
+    readonly nodeTypes?: readonly string[];
+    test: (node: ASTNode, sourceCode: SourceCode, getHasExoticNewlines: () => boolean) => boolean;
 }
 declare function isBlockLikeStatement(node: ASTNode, sourceCode: SourceCode): boolean;
 /** Statement matchers keyed by the names a padding configuration uses. */
@@ -16,6 +17,7 @@ export declare const statementTypes: {
     do: NodeTestObject;
     for: NodeTestObject;
     function: {
+        nodeTypes: string[];
         test: (node: ESTree.Node) => boolean;
     };
     if: NodeTestObject;

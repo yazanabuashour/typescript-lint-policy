@@ -9,14 +9,11 @@ function isGlobalReflect(sourceCode, expression) {
 }
 /** Reports whether a call target names one method on the global Reflect object. */
 export function isGlobalReflectMethodCall(sourceCode, callee, methodName) {
-    if (!("property" in callee) ||
-        !("object" in callee) ||
-        !("computed" in callee))
-        return false;
-    if (!isGlobalReflect(sourceCode, callee.object))
+    if (callee.type !== "MemberExpression")
         return false;
     const property = callee.property;
-    return callee.computed
+    const matchesMethod = callee.computed
         ? property.type === "Literal" && property.value === methodName
         : property.type === "Identifier" && property.name === methodName;
+    return matchesMethod && isGlobalReflect(sourceCode, callee.object);
 }

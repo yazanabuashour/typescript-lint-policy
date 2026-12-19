@@ -7,9 +7,10 @@ import {
 } from "../shared/function-parameters.ts"
 import {
   createTypeAliasEnvironment,
-  resolvedTypeMatches,
+  resolvesToKeywordType,
   type TypeAliasEnvironment,
 } from "../shared/type-alias-resolution.ts"
+import { mayHaveTypeAliasDeclaration } from "../shared/type-bindings.ts"
 
 type ParameterOwner =
   | ESTree.ArrowFunctionExpression
@@ -35,18 +36,17 @@ export const noObjectParametersRule = defineRule({
   },
   createOnce(context) {
     let environment: TypeAliasEnvironment | null = null
+    let fileMayHaveTypeAlias = false
 
-    const resolvesToObject = (type: ESTree.TSType): boolean =>
-      environment !== null &&
-      resolvedTypeMatches(type, environment, (resolved, matches) => {
-        if (resolved.type === "TSObjectKeyword") return true
+    const getEnvironment = (): TypeAliasEnvironment => {
+      environment ??= createTypeAliasEnvironment(
+        context.sourceCode.ast,
+        context.sourceCode.visitorKeys,
+        context.sourceCode.text,
+      )
 
-        if (resolved.type === "TSParenthesizedType") {
-          return matches(resolved.typeAnnotation)
-        }
-
-        return resolved.type === "TSUnionType" && resolved.types.some(matches)
-      })
+      return environment
+    }
 
     const checkParameters = (node: ParameterOwner) => {
       for (const parameter of node.params) {
@@ -54,7 +54,15 @@ export const noObjectParametersRule = defineRule({
 
         if (annotation === null || annotation === undefined) continue
 
-        if (!resolvesToObject(annotation.typeAnnotation)) continue
+        if (
+          !resolvesToKeywordType(
+            annotation.typeAnnotation,
+            "TSObjectKeyword",
+            getEnvironment,
+            fileMayHaveTypeAlias,
+          )
+        )
+          continue
         context.report({
           node: annotation.typeAnnotation,
           messageId: "objectParameter",
@@ -69,11 +77,17 @@ export const noObjectParametersRule = defineRule({
     }
 
     return {
-      Program(node) {
-        environment = createTypeAliasEnvironment(
-          node,
-          context.sourceCode.visitorKeys,
-        )
+      before() {
+        environment = null
+        const text = context.sourceCode.text
+
+        if (!text.includes("object")) return false
+        fileMayHaveTypeAlias = mayHaveTypeAliasDeclaration(text)
+
+        return true
+      },
+      after() {
+        environment = null
       },
       ArrowFunctionExpression: checkParameters,
       FunctionDeclaration: checkParameters,

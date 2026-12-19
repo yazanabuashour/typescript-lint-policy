@@ -8,17 +8,9 @@ import type {
 
 type Token = SyntaxToken | Comment
 
-/** Test a closing brace without treating comment text as punctuation. */
-export const isClosingBraceToken = (token: Token): boolean =>
-  token.type === "Punctuator" && token.value === "}"
-
 /** Test a semicolon without treating comment text as punctuation. */
 export const isSemicolonToken = (token: Token): boolean =>
   token.type === "Punctuator" && token.value === ";"
-
-/** Filter the optional final semicolon when identifying block-like statements. */
-export const isNotSemicolonToken = (token: Token): boolean =>
-  !isSemicolonToken(token)
 
 /** Compare token/node boundaries, including attached comments. */
 export const isTokenOnSameLine = (
@@ -33,11 +25,27 @@ export const isFunction = (node: ESTree.Node): boolean =>
   node.type === "ArrowFunctionExpression"
 
 /** A statement is single-line when it starts and ends on the same line. */
-export const isSingleLine = (node: ESTree.Node): boolean =>
-  node.loc.start.line === node.loc.end.line
+export function isSingleLine(
+  node: ESTree.Node,
+  sourceText?: string,
+  hasExoticNewlines = true,
+): boolean {
+  if (sourceText !== undefined && !hasExoticNewlines) {
+    const newline = sourceText.indexOf("\n", node.start)
+
+    return newline === -1 || newline >= node.end
+  }
+
+  return node.loc.start.line === node.loc.end.line
+}
+
+/** Return whether source text uses CR or Unicode line separators outside plain LF. */
+export function containsExoticNewlines(text: string): boolean {
+  return (
+    text.includes("\r") || text.includes("\u2028") || text.includes("\u2029")
+  )
+}
 
 /** Unwrap optional chaining before checking IIFE syntax. */
 export const skipChainExpression = (node: ESTree.Node): ESTree.Node =>
   node.type === "ChainExpression" ? node.expression : node
-
-/** Only a program or function-body expression can begin a directive prologue. */

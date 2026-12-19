@@ -1,7 +1,7 @@
 import { defineRule } from "@oxlint/plugins";
 import { functionParameterBindingName, functionParameterTypeAnnotation, } from "../shared/function-parameters.js";
-import { createTypeAliasEnvironment, } from "../shared/type-alias-resolution.js";
-import { resolvesToUnknown } from "../shared/unknown-types.js";
+import { createTypeAliasEnvironment, resolvesToKeywordType, } from "../shared/type-alias-resolution.js";
+import { mayHaveTypeAliasDeclaration } from "../shared/type-bindings.js";
 /** Disallow unknown inputs except error causes and the exact subject of a predicate. */
 export const noUnknownParametersRule = defineRule({
     meta: {
@@ -15,14 +15,17 @@ export const noUnknownParametersRule = defineRule({
     },
     createOnce(context) {
         let environment = null;
+        let fileMayHaveTypeAlias = false;
+        const getEnvironment = () => {
+            environment ??= createTypeAliasEnvironment(context.sourceCode.ast, context.sourceCode.visitorKeys, context.sourceCode.text);
+            return environment;
+        };
         const checkParameters = (node) => {
-            if (environment === null)
-                return;
             const predicate = node.returnType?.typeAnnotation;
             for (const parameter of node.params) {
                 const annotation = functionParameterTypeAnnotation(parameter);
                 if (!annotation ||
-                    !resolvesToUnknown(annotation.typeAnnotation, environment))
+                    !resolvesToKeywordType(annotation.typeAnnotation, "TSUnknownKeyword", getEnvironment, fileMayHaveTypeAlias))
                     continue;
                 const name = functionParameterBindingName(parameter, context.sourceCode);
                 if (name === "cause")
@@ -39,8 +42,16 @@ export const noUnknownParametersRule = defineRule({
             }
         };
         return {
-            Program(node) {
-                environment = createTypeAliasEnvironment(node, context.sourceCode.visitorKeys);
+            before() {
+                environment = null;
+                const text = context.sourceCode.text;
+                if (!text.includes("unknown"))
+                    return false;
+                fileMayHaveTypeAlias = mayHaveTypeAliasDeclaration(text);
+                return true;
+            },
+            after() {
+                environment = null;
             },
             ArrowFunctionExpression: checkParameters,
             FunctionDeclaration: checkParameters,

@@ -47,6 +47,14 @@ function markerPattern(markers: readonly string[]): RegExp {
   )
 }
 
+const DEFAULT_MARKER_PATTERN = markerPattern(DEFAULT_SAFETY_MARKERS)
+
+function resolveMarkerPattern(markers: readonly string[]): RegExp {
+  return markers.length === 1 && markers[0] === DEFAULT_SAFETY_MARKERS[0]
+    ? DEFAULT_MARKER_PATTERN
+    : markerPattern(markers)
+}
+
 function hasSafetyJustificationBefore(
   sourceCode: SourceCode,
   owner: ESTree.Node,
@@ -121,20 +129,29 @@ export const requireSafetyCommentForTypeAssertionRule = defineRule({
     ],
     defaultOptions: [{ markers: ["SAFETY"] }],
   },
-  create(context) {
-    // SAFETY: Oxlint validates options against the rule schema before create.
-    const [option] = context.options as readonly SafetyCommentOptions[]
-    const markers = configuredSafetyMarkers(option)
-    const pattern = markerPattern(markers)
+  createOnce(context) {
+    let lastOption: SafetyCommentOptions | undefined
+    let primaryMarker: string = DEFAULT_SAFETY_MARKERS[0]
+    let pattern: RegExp = DEFAULT_MARKER_PATTERN
 
     const checkAssertion = (node: TypeAssertion) => {
       if (isConstAssertion(node)) return
+
+      // SAFETY: Oxlint validates options against the rule schema before createOnce.
+      const [option] = context.options as readonly SafetyCommentOptions[]
+
+      if (option !== lastOption) {
+        lastOption = option
+        const markers = configuredSafetyMarkers(option)
+        primaryMarker = markers[0] ?? DEFAULT_SAFETY_MARKERS[0]
+        pattern = resolveMarkerPattern(markers)
+      }
 
       if (hasSafetyComment(context.sourceCode, node, pattern)) return
       context.report({
         node,
         messageId: "missingSafetyComment",
-        data: { marker: markers[0] ?? DEFAULT_SAFETY_MARKERS[0] },
+        data: { marker: primaryMarker },
       })
     }
 

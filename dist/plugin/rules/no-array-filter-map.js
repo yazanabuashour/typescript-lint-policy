@@ -1,6 +1,9 @@
 import { defineRule } from "@oxlint/plugins";
-import { arrayMethodTarget, isKnownArrayExpression, } from "../shared/array-method.js";
-import { unwrapExpression } from "../shared/ast.js";
+import { isKnownArrayExpression, matchArrayMethod, } from "../shared/array-method.js";
+import { hasAsciiEscape, unwrapExpression } from "../shared/ast.js";
+const PIPELINE_METHODS = new Set(["filter", "map"]);
+const FILTER_ONLY = new Set(["filter"]);
+const MAP_ONLY = new Set(["map"]);
 /** Reject eager array filter/map pipelines; lazy iterator helpers remain allowed. */
 export const noArrayFilterMapRule = defineRule({
     meta: {
@@ -14,16 +17,20 @@ export const noArrayFilterMapRule = defineRule({
     },
     createOnce(context) {
         return {
+            before() {
+                const text = context.sourceCode.text;
+                return ((text.includes("filter") && text.includes("map")) ||
+                    hasAsciiEscape(text));
+            },
             CallExpression(node) {
-                const outer = arrayMethodTarget(node.callee);
-                if (outer === null || (outer.name !== "map" && outer.name !== "filter"))
+                const outer = matchArrayMethod(node.callee, PIPELINE_METHODS);
+                if (outer === null)
                     return;
                 const innerCall = unwrapExpression(outer.object);
                 if (innerCall.type !== "CallExpression")
                     return;
-                const inner = arrayMethodTarget(innerCall.callee);
-                if (inner === null ||
-                    inner.name !== (outer.name === "map" ? "filter" : "map"))
+                const inner = matchArrayMethod(innerCall.callee, outer.name === "map" ? FILTER_ONLY : MAP_ONLY);
+                if (inner === null)
                     return;
                 if (!isKnownArrayExpression(context.sourceCode, inner.object))
                     return;

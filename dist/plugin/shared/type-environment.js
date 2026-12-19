@@ -5,7 +5,11 @@ export const TRANSPARENT_WRAPPERS = new Set([
     "Required",
     "NonNullable",
 ]);
-export function createTypeEnvironment(program, visitorKeys) {
+const typeEnvironmentsByProgram = new WeakMap();
+export function createTypeEnvironment(program, visitorKeys, sourceText) {
+    const cached = typeEnvironmentsByProgram.get(program);
+    if (cached !== undefined)
+        return cached;
     const interfaces = new Map();
     for (const statement of program.body) {
         const declaration = statement.type === "ExportNamedDeclaration" ||
@@ -18,10 +22,12 @@ export function createTypeEnvironment(program, visitorKeys) {
         declarations.push(declaration);
         interfaces.set(declaration.id.name, declarations);
     }
-    return {
+    const environment = {
         interfaces,
-        typeAliases: createTypeAliasEnvironment(program, visitorKeys),
+        typeAliases: createTypeAliasEnvironment(program, visitorKeys, sourceText),
     };
+    typeEnvironmentsByProgram.set(program, environment);
+    return environment;
 }
 export function typeReferenceName(type) {
     return type.typeName.type === "Identifier" ? type.typeName.name : null;

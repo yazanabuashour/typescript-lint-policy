@@ -1,4 +1,4 @@
-import type { Context, ESTree, SourceCode } from "@oxlint/plugins"
+import type { Context, ESTree } from "@oxlint/plugins"
 import { defineRule } from "@oxlint/plugins"
 import {
   createTypeEnvironment,
@@ -9,128 +9,45 @@ import {
   type WideningTarget,
 } from "../shared/widening-target.ts"
 import {
+  enclosingFunction,
   type FunctionExpression,
-  type FunctionSignature,
   hasKnownEvidence,
-  knownPredicateArgument,
+  unwrapExpression,
   variableDeclarator,
 } from "../shared/known-evidence.ts"
+import {
+  functionOwnerName,
+  isCandidatePredicateCall,
+  isLocalCallableExpression,
+  knownPredicateArgument,
+  registerUnknownTypePredicate,
+  sourceKeyName,
+} from "../shared/widening-predicate.ts"
 import { resolveVariable } from "../shared/scope.ts"
+import { mayHaveTypeAliasDeclaration } from "../shared/type-bindings.ts"
 
-function unwrapExpression(expression: ESTree.Expression): ESTree.Expression {
-  let current = expression
-
-  while (
-    current.type === "ParenthesizedExpression" ||
-    current.type === "TSAsExpression" ||
-    current.type === "TSSatisfiesExpression" ||
-    current.type === "TSTypeAssertion" ||
-    current.type === "TSNonNullExpression"
-  ) {
-    current = current.expression
-  }
-
-  return current
-}
-
-function annotationTarget(
-  annotation: ESTree.TSTypeAnnotation | null | undefined,
-  environment: TypeEnvironment,
-): WideningTarget | null {
-  return annotation === null || annotation === undefined
-    ? null
-    : classifyWideningTarget(annotation.typeAnnotation, environment)
-}
-
-function enclosingFunction(node: ESTree.Node): FunctionExpression | null {
-  let current: ESTree.Node | null = node.parent
-
-  while (current !== null && current.type !== "Program") {
-    if (
-      current.type === "ArrowFunctionExpression" ||
-      current.type === "FunctionDeclaration" ||
-      current.type === "FunctionExpression"
-    ) {
-      return current
-    }
-
-    current = current.parent
-  }
-
-  return null
-}
-
-function sourceKeyName(
-  sourceCode: SourceCode,
-  key: ESTree.PropertyKey,
-): string {
-  if (key.type === "Identifier" || key.type === "PrivateIdentifier")
-    return key.name
-
-  if (key.type === "Literal") return String(key.value)
-
-  return sourceCode.getText(key)
-}
-
-function functionName(
-  sourceCode: SourceCode,
-  owner: FunctionSignature | null,
-): string {
-  if (owner === null) return "anonymous function"
-
-  if (owner.type === "TSFunctionType") {
-    const binding = owner.parent.parent
-
-    return binding?.type === "Identifier" ? binding.name : "anonymous function"
-  }
-
-  if (owner.id !== null) return owner.id.name
-  const parent = owner.parent
-
-  if (parent.type === "VariableDeclarator" && parent.id.type === "Identifier")
-    return parent.id.name
-
-  if (parent.type === "MethodDefinition")
-    return sourceKeyName(sourceCode, parent.key)
-
-  return "anonymous function"
-}
-
-function isEmptyObjectExpression(expression: ESTree.Expression): boolean {
-  const unwrapped = unwrapExpression(expression)
-
-  return (
-    unwrapped.type === "ObjectExpression" && unwrapped.properties.length === 0
-  )
-}
-
-function isDictionaryAccumulatorTarget(destination: WideningTarget): boolean {
-  return (
-    destination.kind === "open dictionary" ||
-    destination.kind === "generic container"
-  )
-}
-
-function hasParentAssertion(node: ESTree.Node): boolean {
-  return (
-    node.parent?.type === "TSAsExpression" ||
-    node.parent?.type === "TSTypeAssertion"
-  )
-}
+const UNKNOWN_PREDICATE_HINT = /\b(?:is|asserts)\b/u
 
 function reportFlow(
   context: Context,
   expression: ESTree.Expression,
   destination: WideningTarget | null,
   subject: string,
-) {
+): void {
   if (destination === null) return
 
   if (
-    isDictionaryAccumulatorTarget(destination) &&
-    isEmptyObjectExpression(expression)
-  )
-    return
+    destination.kind === "open dictionary" ||
+    destination.kind === "generic container"
+  ) {
+    const unwrapped = unwrapExpression(expression)
+
+    if (
+      unwrapped.type === "ObjectExpression" &&
+      unwrapped.properties.length === 0
+    )
+      return
+  }
 
   if (!hasKnownEvidence(context.sourceCode, expression)) return
   context.report({
@@ -138,6 +55,156 @@ function reportFlow(
     messageId: "widening",
     data: { subject, target: destination.kind },
   })
+}
+
+interface WideningState {
+  environment: TypeEnvironment | null
+  fileMayHaveTypeAlias: boolean
+  fileMayHaveUnknownPredicate: boolean
+  hasInlinePredicate: boolean
+  readonly widenedVariableNames: Set<string>
+  readonly unknownPredicateNames: Set<string>
+  readonly candidateAssignments: ESTree.AssignmentExpression[]
+  readonly candidateCalls: ESTree.CallExpression[]
+}
+
+function createWideningState(): WideningState {
+  return {
+    environment: null,
+    fileMayHaveTypeAlias: false,
+    fileMayHaveUnknownPredicate: false,
+    hasInlinePredicate: false,
+    widenedVariableNames: new Set(),
+    unknownPredicateNames: new Set(),
+    candidateAssignments: [],
+    candidateCalls: [],
+  }
+}
+
+function resetWideningState(state: WideningState): void {
+  state.environment = null
+  state.fileMayHaveTypeAlias = false
+  state.fileMayHaveUnknownPredicate = false
+  state.hasInlinePredicate = false
+  state.widenedVariableNames.clear()
+  state.unknownPredicateNames.clear()
+  state.candidateAssignments.length = 0
+  state.candidateCalls.length = 0
+}
+
+type ClassifyTarget = (type: ESTree.TSType) => WideningTarget | null
+
+function reportDeferredFlows(
+  context: Context,
+  state: WideningState,
+  getEnvironment: () => TypeEnvironment,
+  classifyTarget: ClassifyTarget,
+): void {
+  if (
+    state.widenedVariableNames.size > 0 &&
+    state.candidateAssignments.length > 0
+  ) {
+    for (const node of state.candidateAssignments) {
+      if (
+        node.left.type !== "Identifier" ||
+        !state.widenedVariableNames.has(node.left.name)
+      )
+        continue
+      const variable = resolveVariable(context.sourceCode, node.left)
+
+      if (variable === null) continue
+      const declarator = variableDeclarator(variable)
+
+      if (
+        declarator === null ||
+        declarator.id.type !== "Identifier" ||
+        declarator.id.typeAnnotation == null
+      )
+        continue
+      reportFlow(
+        context,
+        node.right,
+        classifyTarget(declarator.id.typeAnnotation.typeAnnotation),
+        `binding \`${declarator.id.name}\``,
+      )
+    }
+  }
+
+  if (
+    (state.hasInlinePredicate || state.unknownPredicateNames.size > 0) &&
+    state.candidateCalls.length > 0
+  ) {
+    const environment = getEnvironment()
+
+    for (const node of state.candidateCalls) {
+      if (
+        !isCandidatePredicateCall(
+          node,
+          state.unknownPredicateNames,
+          state.hasInlinePredicate,
+        )
+      )
+        continue
+      const flow = knownPredicateArgument(context.sourceCode, node, environment)
+
+      if (flow === null) continue
+      context.report({
+        node: flow.argument,
+        messageId: "widening",
+        data: {
+          subject: `argument for parameter \`${flow.parameter}\` of \`${functionOwnerName(context.sourceCode, flow.owner)}\``,
+          target: "unknown",
+        },
+      })
+    }
+  }
+}
+
+function reportPropertyNode(
+  context: Context,
+  node: ESTree.PropertyDefinition | ESTree.AccessorProperty,
+  classifyTarget: ClassifyTarget,
+): void {
+  if (node.value === null || node.typeAnnotation == null) return
+  reportFlow(
+    context,
+    node.value,
+    classifyTarget(node.typeAnnotation.typeAnnotation),
+    `property \`${sourceKeyName(context.sourceCode, node.key)}\``,
+  )
+}
+
+function reportAssertionNode(
+  context: Context,
+  node: ESTree.TSAsExpression | ESTree.TSTypeAssertion,
+  classifyTarget: ClassifyTarget,
+): void {
+  if (
+    node.parent?.type === "TSAsExpression" ||
+    node.parent?.type === "TSTypeAssertion"
+  )
+    return
+  reportFlow(
+    context,
+    node.expression,
+    classifyTarget(node.typeAnnotation),
+    "assertion",
+  )
+}
+
+function reportReturnNode(
+  context: Context,
+  expression: ESTree.Expression,
+  owner: FunctionExpression,
+  classifyTarget: ClassifyTarget,
+): void {
+  if (owner.returnType == null) return
+  reportFlow(
+    context,
+    expression,
+    classifyTarget(owner.returnType.typeAnnotation),
+    `return value of \`${functionOwnerName(context.sourceCode, owner)}\``,
+  )
 }
 
 /** Detect sound syntactic cases where a known value is explicitly widened and loses evidence. */
@@ -154,110 +221,102 @@ export const noKnownValueWideningRule = defineRule({
     },
   },
   createOnce(context) {
-    let environment: TypeEnvironment | null = null
+    const state = createWideningState()
 
-    const targetFromAnnotation = (
-      annotation: ESTree.TSTypeAnnotation | null | undefined,
-    ) =>
-      environment === null ? null : annotationTarget(annotation, environment)
+    const getEnvironment = (): TypeEnvironment => {
+      state.environment ??= createTypeEnvironment(
+        context.sourceCode.ast,
+        context.sourceCode.visitorKeys,
+        context.sourceCode.text,
+      )
+
+      return state.environment
+    }
+
+    const classifyTarget: ClassifyTarget = (type) =>
+      classifyWideningTarget(type, getEnvironment, state.fileMayHaveTypeAlias)
 
     const reportProperty = (
       node: ESTree.PropertyDefinition | ESTree.AccessorProperty,
-    ) => {
-      if (node.value === null) return
-      reportFlow(
-        context,
-        node.value,
-        targetFromAnnotation(node.typeAnnotation),
-        `property \`${sourceKeyName(context.sourceCode, node.key)}\``,
-      )
-    }
+    ) => reportPropertyNode(context, node, classifyTarget)
 
     const reportAssertion = (
       node: ESTree.TSAsExpression | ESTree.TSTypeAssertion,
-    ) => {
-      if (environment === null || hasParentAssertion(node)) return
-      reportFlow(
-        context,
-        node.expression,
-        classifyWideningTarget(node.typeAnnotation, environment),
-        "assertion",
-      )
-    }
+    ) => reportAssertionNode(context, node, classifyTarget)
 
     return {
-      Program(node) {
-        environment = createTypeEnvironment(
+      before() {
+        resetWideningState(state)
+        const text = context.sourceCode.text
+        state.fileMayHaveTypeAlias = mayHaveTypeAliasDeclaration(text)
+        state.fileMayHaveUnknownPredicate =
+          text.includes("unknown") && UNKNOWN_PREDICATE_HINT.test(text)
+      },
+      after() {
+        resetWideningState(state)
+      },
+      TSTypePredicate(node) {
+        if (!state.fileMayHaveUnknownPredicate) return
+        state.hasInlinePredicate ||= registerUnknownTypePredicate(
           node,
-          context.sourceCode.visitorKeys,
+          context.sourceCode,
+          state.unknownPredicateNames,
         )
       },
       VariableDeclarator(node) {
-        if (node.init === null || node.id.type !== "Identifier") return
-        reportFlow(
-          context,
-          node.init,
-          targetFromAnnotation(node.id.typeAnnotation),
-          `binding \`${node.id.name}\``,
+        if (node.id.type !== "Identifier" || node.id.typeAnnotation == null)
+          return
+
+        const destination = classifyTarget(
+          node.id.typeAnnotation.typeAnnotation,
         )
+
+        if (destination === null) return
+        state.widenedVariableNames.add(node.id.name)
+
+        if (node.init !== null) {
+          reportFlow(
+            context,
+            node.init,
+            destination,
+            `binding \`${node.id.name}\``,
+          )
+        }
       },
       PropertyDefinition: reportProperty,
       AccessorProperty: reportProperty,
       AssignmentExpression(node) {
-        if (node.operator !== "=" || node.left.type !== "Identifier") return
-        const variable = resolveVariable(context.sourceCode, node.left)
-
-        if (variable === null) return
-        const declarator = variableDeclarator(variable)
-
-        if (declarator === null || declarator.id.type !== "Identifier") return
-        reportFlow(
-          context,
-          node.right,
-          targetFromAnnotation(declarator.id.typeAnnotation),
-          `binding \`${declarator.id.name}\``,
-        )
+        if (node.operator === "=" && node.left.type === "Identifier") {
+          state.candidateAssignments.push(node)
+        }
       },
       CallExpression(node) {
-        if (environment === null) return
-
-        const flow = knownPredicateArgument(
-          context.sourceCode,
-          node,
-          environment,
-        )
-
-        if (flow === null) return
-        context.report({
-          node: flow.argument,
-          messageId: "widening",
-          data: {
-            subject: `argument for parameter \`${flow.parameter}\` of \`${functionName(context.sourceCode, flow.owner)}\``,
-            target: "unknown",
-          },
-        })
+        if (
+          state.fileMayHaveUnknownPredicate &&
+          node.arguments.length > 0 &&
+          isLocalCallableExpression(node.callee)
+        ) {
+          state.candidateCalls.push(node)
+        }
       },
       ReturnStatement(node) {
         if (node.argument === null) return
         const owner = enclosingFunction(node)
-        reportFlow(
-          context,
-          node.argument,
-          targetFromAnnotation(owner?.returnType),
-          `return value of \`${functionName(context.sourceCode, owner)}\``,
-        )
+
+        if (owner !== null) {
+          reportReturnNode(context, node.argument, owner, classifyTarget)
+        }
       },
       ArrowFunctionExpression(node) {
-        if (node.body.type === "BlockStatement") return
-        reportFlow(
-          context,
-          node.body,
-          targetFromAnnotation(node.returnType),
-          `return value of \`${functionName(context.sourceCode, node)}\``,
-        )
+        if (node.body.type !== "BlockStatement") {
+          reportReturnNode(context, node.body, node, classifyTarget)
+        }
       },
       TSAsExpression: reportAssertion,
       TSTypeAssertion: reportAssertion,
+      "Program:exit"() {
+        reportDeferredFlows(context, state, getEnvironment, classifyTarget)
+      },
     }
   },
 })

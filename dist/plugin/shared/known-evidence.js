@@ -1,10 +1,10 @@
-import { containsUnknownType, functionParameterBindingName, functionParameterTypeAnnotation, } from "./function-parameters.js";
+import { functionParameterBindingName, functionParameterTypeAnnotation, } from "./function-parameters.js";
 import { isKnownEvidenceExpression } from "./expression-evidence.js";
-import { childNodes } from "./ast.js";
+import { forEachChildNode } from "./ast.js";
 import { resolveVariable } from "./scope.js";
 import { visibleTypeDeclaration } from "./type-alias-resolution.js";
 import { classifyUnsafeDictionaryValue } from "./unsafe-dictionary.js";
-function unwrapExpression(expression) {
+export function unwrapExpression(expression) {
     let current = expression;
     while (current.type === "ParenthesizedExpression" ||
         current.type === "TSAsExpression" ||
@@ -47,12 +47,24 @@ export function hasKnownEvidence(sourceCode, expression, visitedVariables = new 
     visitedVariables.add(variable);
     return hasKnownEvidence(sourceCode, declarator.init, visitedVariables);
 }
-function isFunctionExpression(node) {
+export function isFunctionExpression(node) {
     return (node.type === "ArrowFunctionExpression" ||
         node.type === "FunctionDeclaration" ||
         node.type === "FunctionExpression" ||
         node.type === "TSDeclareFunction" ||
         node.type === "TSEmptyBodyFunctionExpression");
+}
+export function enclosingFunction(node) {
+    let current = node.parent;
+    while (current !== null && current.type !== "Program") {
+        if (current.type === "ArrowFunctionExpression" ||
+            current.type === "FunctionDeclaration" ||
+            current.type === "FunctionExpression") {
+            return current;
+        }
+        current = current.parent;
+    }
+    return null;
 }
 export function localFunctionForCall(sourceCode, callee) {
     const unwrapped = unwrapExpression(callee);
@@ -123,7 +135,9 @@ function hasUnresolvedGenericReturn(owner, environment) {
             if (parameters.some((parameter) => parameter === declaration))
                 return true;
         }
-        nodes.push(...childNodes(node, environment.typeAliases.visitorKeys));
+        forEachChildNode(node, environment.typeAliases.visitorKeys, (child) => {
+            nodes.push(child);
+        });
     }
     return false;
 }
@@ -164,43 +178,4 @@ export function hasKnownCallArgumentEvidence(sourceCode, expression, environment
     }
     visitedVariables.add(variable);
     return hasKnownCallArgumentEvidence(sourceCode, declarator.init, environment, visitedVariables);
-}
-function typePredicateSubjectIndex(sourceCode, owner) {
-    const predicate = owner.returnType?.typeAnnotation;
-    if (predicate?.type !== "TSTypePredicate" ||
-        predicate.parameterName.type !== "Identifier") {
-        return null;
-    }
-    const predicateParameterName = predicate.parameterName.name;
-    const index = owner.params.findIndex((parameter) => functionParameterBindingName(parameter, sourceCode) ===
-        predicateParameterName);
-    return index === -1 ? null : index;
-}
-/** Calls are intentionally limited to explicit, same-file predicate signatures. */
-export function knownPredicateArgument(sourceCode, node, environment) {
-    if (node.callee.type === "Super" ||
-        node.callee.type === "V8IntrinsicExpression")
-        return null;
-    const owner = localFunctionForCall(sourceCode, node.callee);
-    if (owner === null)
-        return null;
-    const index = typePredicateSubjectIndex(sourceCode, owner);
-    if (index === null)
-        return null;
-    const parameter = owner.params[index];
-    const argument = node.arguments[index];
-    if (parameter === undefined ||
-        argument === undefined ||
-        argument.type === "SpreadElement")
-        return null;
-    const annotation = functionParameterTypeAnnotation(parameter);
-    if (!annotation || !containsUnknownType(annotation.typeAnnotation))
-        return null;
-    if (!hasKnownCallArgumentEvidence(sourceCode, argument, environment))
-        return null;
-    return {
-        owner,
-        argument,
-        parameter: functionParameterBindingName(parameter, sourceCode),
-    };
 }

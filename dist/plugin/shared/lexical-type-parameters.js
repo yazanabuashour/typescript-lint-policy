@@ -1,15 +1,16 @@
-import { childNodes } from "./ast.js";
+import { forEachChildNode } from "./ast.js";
 function inferTypeParameter(name, node, visitorKeys) {
     if (node.type === "TSConditionalType")
         return null;
     if (node.type === "TSInferType" && node.typeParameter.name.name === name)
         return node.typeParameter;
-    for (const child of childNodes(node, visitorKeys)) {
-        const parameter = inferTypeParameter(name, child, visitorKeys);
-        if (parameter !== null)
-            return parameter;
-    }
-    return null;
+    let found = null;
+    forEachChildNode(node, visitorKeys, (child) => {
+        if (found !== null)
+            return;
+        found = inferTypeParameter(name, child, visitorKeys);
+    });
+    return found;
 }
 /** Find the nearest lexical type parameter and the scope where it binds. */
 export function lexicalTypeParameterBinding(name, node, visitorKeys) {

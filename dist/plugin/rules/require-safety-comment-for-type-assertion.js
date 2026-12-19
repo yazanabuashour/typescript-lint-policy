@@ -22,6 +22,12 @@ function markerPattern(markers) {
         .join("|");
     return new RegExp(String.raw `(?:^|[^\p{L}\p{N}_])(?:${alternation})\s*:\s*\S`, "u");
 }
+const DEFAULT_MARKER_PATTERN = markerPattern(DEFAULT_SAFETY_MARKERS);
+function resolveMarkerPattern(markers) {
+    return markers.length === 1 && markers[0] === DEFAULT_SAFETY_MARKERS[0]
+        ? DEFAULT_MARKER_PATTERN
+        : markerPattern(markers);
+}
 function hasSafetyJustificationBefore(sourceCode, owner, assertion, pattern) {
     return sourceCode
         .getCommentsBefore(owner)
@@ -70,20 +76,27 @@ export const requireSafetyCommentForTypeAssertionRule = defineRule({
         ],
         defaultOptions: [{ markers: ["SAFETY"] }],
     },
-    create(context) {
-        // SAFETY: Oxlint validates options against the rule schema before create.
-        const [option] = context.options;
-        const markers = configuredSafetyMarkers(option);
-        const pattern = markerPattern(markers);
+    createOnce(context) {
+        let lastOption;
+        let primaryMarker = DEFAULT_SAFETY_MARKERS[0];
+        let pattern = DEFAULT_MARKER_PATTERN;
         const checkAssertion = (node) => {
             if (isConstAssertion(node))
                 return;
+            // SAFETY: Oxlint validates options against the rule schema before createOnce.
+            const [option] = context.options;
+            if (option !== lastOption) {
+                lastOption = option;
+                const markers = configuredSafetyMarkers(option);
+                primaryMarker = markers[0] ?? DEFAULT_SAFETY_MARKERS[0];
+                pattern = resolveMarkerPattern(markers);
+            }
             if (hasSafetyComment(context.sourceCode, node, pattern))
                 return;
             context.report({
                 node,
                 messageId: "missingSafetyComment",
-                data: { marker: markers[0] ?? DEFAULT_SAFETY_MARKERS[0] },
+                data: { marker: primaryMarker },
             });
         };
         return {

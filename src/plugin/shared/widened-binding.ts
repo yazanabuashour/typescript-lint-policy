@@ -1,4 +1,5 @@
-import type { ESTree, Variable } from "@oxlint/plugins"
+import type { ESTree, SourceCode, Variable } from "@oxlint/plugins"
+import { resolveVariable } from "./scope.ts"
 import type { TypeAliasEnvironment } from "./type-alias-resolution.ts"
 import {
   assertedExpression,
@@ -16,13 +17,6 @@ const functionBoundaryTypes = new Set([
   "TSDeclareFunction",
   "TSEmptyBodyFunctionExpression",
 ])
-
-type Scopes = readonly {
-  readonly references: readonly {
-    readonly identifier: ESTree.Node
-    readonly resolved: Variable | null
-  }[]
-}[]
 
 export type WidenedBinding = {
   readonly broadKind: BroadTypeKind
@@ -42,21 +36,95 @@ export function functionBoundary(node: ESTree.Node): ESTree.Node | null {
   return null
 }
 
-export function resolvedVariableForIdentifier(
-  scopes: Scopes,
-  identifier: ESTree.IdentifierReference,
-): Variable | null {
-  for (const scope of scopes) {
-    const reference = scope.references.find(
-      (candidate) =>
-        candidate.identifier.start === identifier.start &&
-        candidate.identifier.end === identifier.end,
-    )
+function declarationHasWidenedConst(
+  declaration: ESTree.VariableDeclaration,
+  name: string,
+  beforeOffset: number,
+): boolean {
+  if (declaration.kind !== "const") return false
 
-    if (reference !== undefined) return reference.resolved
+  for (const declarator of declaration.declarations) {
+    if (
+      declarator.id.type === "Identifier" &&
+      declarator.id.name === name &&
+      declarator.init !== null &&
+      declarator.end < beforeOffset &&
+      (declarator.id.typeAnnotation != null ||
+        assertionFromExpression(declarator.init) !== null)
+    ) {
+      return true
+    }
   }
 
-  return null
+  return false
+}
+
+function statementListHasWidenedConst(
+  statements: readonly ESTree.Node[],
+  name: string,
+  beforeOffset: number,
+): boolean {
+  for (const statement of statements) {
+    if (statement.start >= beforeOffset) break
+
+    if (
+      statement.type === "VariableDeclaration" &&
+      declarationHasWidenedConst(statement, name, beforeOffset)
+    ) {
+      return true
+    }
+
+    if (
+      statement.type === "ExportNamedDeclaration" &&
+      statement.declaration?.type === "VariableDeclaration" &&
+      declarationHasWidenedConst(statement.declaration, name, beforeOffset)
+    ) {
+      return true
+    }
+  }
+
+  return false
+}
+
+/** Fast AST check proving whether any lexical const in the same function boundary could widen `name`. */
+export function mayHaveWidenedConstBinding(
+  node: ESTree.Node,
+  name: string,
+  boundary: ESTree.Node | null,
+): boolean {
+  let current = node.parent
+
+  while (current !== null) {
+    if (
+      current.type === "BlockStatement" ||
+      current.type === "Program" ||
+      current.type === "StaticBlock" ||
+      current.type === "TSModuleBlock"
+    ) {
+      if (statementListHasWidenedConst(current.body, name, node.start)) {
+        return true
+      }
+    } else if (current.type === "SwitchStatement") {
+      for (const switchCase of current.cases) {
+        if (
+          statementListHasWidenedConst(switchCase.consequent, name, node.start)
+        ) {
+          return true
+        }
+      }
+    } else if (
+      current.type === "ForStatement" &&
+      current.init?.type === "VariableDeclaration" &&
+      declarationHasWidenedConst(current.init, name, node.start)
+    ) {
+      return true
+    }
+
+    if (current === boundary) break
+    current = current.parent
+  }
+
+  return false
 }
 
 function variableDeclarator(
@@ -76,9 +144,9 @@ function variableDeclarator(
 
 function knownValueEvidence(
   expression: ESTree.Expression,
-  scopes: Scopes,
+  sourceCode: SourceCode,
   boundary: ESTree.Node | null,
-  visitedVariables: ReadonlySet<Variable>,
+  visitedVariables: Set<Variable>,
   environment: TypeAliasEnvironment,
 ): KnownValueEvidence | null {
   const unwrapped = unwrapExpressionParentheses(expression)
@@ -109,7 +177,7 @@ function knownValueEvidence(
   }
 
   if (unwrapped.type !== "Identifier") return null
-  const variable = resolvedVariableForIdentifier(scopes, unwrapped)
+  const variable = resolveVariable(sourceCode, unwrapped)
 
   if (variable === null || visitedVariables.has(variable)) return null
 
@@ -147,19 +215,21 @@ function knownValueEvidence(
     return null
   }
 
+  visitedVariables.add(variable)
+
   return knownValueEvidence(
     declarator.init,
-    scopes,
+    sourceCode,
     boundary,
-    new Set([...visitedVariables, variable]),
+    visitedVariables,
     environment,
   )
 }
 
 export function widenedBinding(
   variable: Variable,
-  scopes: Scopes,
-  environment: TypeAliasEnvironment,
+  sourceCode: SourceCode,
+  getEnvironment: () => TypeAliasEnvironment,
 ): WidenedBinding | null {
   const declarator = variableDeclarator(variable)
 
@@ -176,9 +246,12 @@ export function widenedBinding(
     return null
   }
 
-  const boundary = functionBoundary(declarator)
   const declaredType = declarator.id.typeAnnotation?.typeAnnotation
   const initializerAssertion = assertionFromExpression(declarator.init)
+
+  if (declaredType === undefined && initializerAssertion === null) return null
+
+  const environment = getEnvironment()
 
   const initializerBroadKind =
     initializerAssertion === null
@@ -192,6 +265,8 @@ export function widenedBinding(
 
   if (broadKind === null) return null
 
+  const boundary = functionBoundary(declarator)
+
   const originalExpression =
     initializerAssertion !== null && initializerBroadKind !== null
       ? assertedExpression(initializerAssertion)
@@ -199,7 +274,7 @@ export function widenedBinding(
 
   const evidence = knownValueEvidence(
     originalExpression,
-    scopes,
+    sourceCode,
     boundary,
     new Set([variable]),
     environment,

@@ -17,6 +17,11 @@ function broadKeyVisitor(environment) {
             isBuiltIn("PropertyKey", unwrapped, environment));
     };
 }
+const UNKNOWN_TARGET = { kind: "unknown" };
+const OBJECT_TARGET = { kind: "object" };
+const OPEN_DICTIONARY_TARGET = { kind: "open dictionary" };
+const ANONYMOUS_OBJECT_TARGET = { kind: "anonymous object" };
+const GENERIC_CONTAINER_TARGET = { kind: "generic container" };
 function broadTargetVisitor(environment) {
     const classifyKey = broadKeyVisitor(environment);
     return function visit(type, resolve) {
@@ -24,17 +29,17 @@ function broadTargetVisitor(environment) {
         if (unwrapped !== type)
             return resolve(unwrapped, visit);
         if (unwrapped.type === "TSUnknownKeyword")
-            return { kind: "unknown" };
+            return UNKNOWN_TARGET;
         if (unwrapped.type === "TSObjectKeyword")
-            return { kind: "object" };
+            return OBJECT_TARGET;
         if (unwrapped.type === "TSTypeLiteral") {
             return unwrapped.members.some((member) => member.type === "TSIndexSignature")
-                ? { kind: "open dictionary" }
+                ? OPEN_DICTIONARY_TARGET
                 : null;
         }
         if (unwrapped.type === "TSMappedType") {
             return resolve(unwrapped.constraint, classifyKey)
-                ? { kind: "open dictionary" }
+                ? OPEN_DICTIONARY_TARGET
                 : null;
         }
         if (unwrapped.type !== "TSTypeReference")
@@ -49,40 +54,61 @@ function broadTargetVisitor(environment) {
         if (name === "Record") {
             const key = unwrapped.typeArguments?.params[0];
             return key === undefined || resolve(key, classifyKey)
-                ? { kind: "open dictionary" }
+                ? OPEN_DICTIONARY_TARGET
                 : null;
         }
         return null;
     };
 }
-export function classifyWideningTarget(type, environment) {
+export function classifyWideningTarget(type, getEnvironment, fileMayHaveTypeAlias = true) {
     const unwrapped = unwrapTransparentType(type);
+    if (unwrapped.type === "TSUnknownKeyword")
+        return UNKNOWN_TARGET;
+    if (unwrapped.type === "TSObjectKeyword")
+        return OBJECT_TARGET;
     if (unwrapped.type === "TSTypeLiteral") {
         return unwrapped.members.some((member) => member.type === "TSIndexSignature")
-            ? { kind: "open dictionary" }
+            ? OPEN_DICTIONARY_TARGET
             : unwrapped.members.length > 0
-                ? { kind: "anonymous object" }
+                ? ANONYMOUS_OBJECT_TARGET
                 : null;
     }
     if (unwrapped.type === "TSMappedType")
-        return { kind: "open dictionary" };
-    const name = unwrapped.type === "TSTypeReference" ? typeReferenceName(unwrapped) : null;
-    if (name !== null &&
-        unwrapped.type === "TSTypeReference" &&
-        TRANSPARENT_WRAPPERS.has(name) &&
-        isBuiltIn(name, unwrapped, environment)) {
+        return OPEN_DICTIONARY_TARGET;
+    if (unwrapped.type !== "TSTypeReference")
+        return null;
+    const name = typeReferenceName(unwrapped);
+    if (name === null)
+        return null;
+    const isTransparentWrapper = TRANSPARENT_WRAPPERS.has(name);
+    if (!fileMayHaveTypeAlias) {
+        if (isTransparentWrapper) {
+            const wrapped = unwrapped.typeArguments?.params[0];
+            if (wrapped === undefined)
+                return null;
+            const inner = classifyWideningTarget(wrapped, getEnvironment, false);
+            return inner !== null && isBuiltIn(name, unwrapped, getEnvironment())
+                ? inner
+                : null;
+        }
+        if (name !== "Record")
+            return null;
+    }
+    const environment = getEnvironment();
+    if (isTransparentWrapper && isBuiltIn(name, unwrapped, environment)) {
         const wrapped = unwrapped.typeArguments?.params[0];
         return wrapped === undefined
             ? null
-            : classifyWideningTarget(wrapped, environment);
+            : classifyWideningTarget(wrapped, getEnvironment, fileMayHaveTypeAlias);
     }
-    const alias = name === null
-        ? null
-        : visibleTypeAlias(name, unwrapped, environment.typeAliases);
+    if (name !== "Record" && !environment.typeAliases.aliasNames.has(name)) {
+        return null;
+    }
+    const alias = visibleTypeAlias(name, unwrapped, environment.typeAliases);
     const resolved = resolveType(unwrapped, environment.typeAliases, broadTargetVisitor(environment));
     if ((alias?.typeParameters?.params.length ?? 0) > 0) {
         return resolved?.kind === "open dictionary"
-            ? { kind: "generic container" }
+            ? GENERIC_CONTAINER_TARGET
             : null;
     }
     return resolved;

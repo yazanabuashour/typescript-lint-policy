@@ -7,19 +7,18 @@ export function resolveArrayBinding(sourceCode, node) {
         ? resolveVariable(sourceCode, unwrapped)
         : null;
 }
-/** Read static method names, including computed string literals, without evaluating expressions. */
-export function arrayMethodTarget(node) {
+/** Match a static method name (including computed string literals) against an allowed set without allocating on misses. */
+export function matchArrayMethod(node, names) {
     node = unwrapExpression(node);
     if (node.type !== "MemberExpression")
         return null;
     const property = node.property;
-    if (!node.computed && property.type === "Identifier") {
-        return { name: property.name, object: node.object };
-    }
-    const computedName = node.computed ? literalStringValue(property) : null;
-    if (computedName !== null)
-        return { name: computedName, object: node.object };
-    return null;
+    const name = !node.computed && property.type === "Identifier"
+        ? property.name
+        : node.computed
+            ? literalStringValue(property)
+            : null;
+    return name !== null && names.has(name) ? { name, object: node.object } : null;
 }
 function isArrayAnnotation(type) {
     if (type.type === "TSArrayType" || type.type === "TSTupleType")
@@ -33,24 +32,24 @@ function isArrayAnnotation(type) {
         type.typeName.type === "Identifier" &&
         (type.typeName.name === "Array" || type.typeName.name === "ReadonlyArray"));
 }
+const ARRAY_RETURNING_METHODS = new Set([
+    "map",
+    "filter",
+    "flatMap",
+    "slice",
+    "concat",
+    "toSorted",
+    "toReversed",
+    "toSpliced",
+]);
 /** Recognize local array evidence; unknown receivers and iterator pipelines are deliberately excluded. */
 export function isKnownArrayExpression(sourceCode, node, visited = new Set()) {
     node = unwrapExpression(node);
     if (node.type === "ArrayExpression")
         return true;
     if (node.type === "CallExpression") {
-        const method = arrayMethodTarget(node.callee);
+        const method = matchArrayMethod(node.callee, ARRAY_RETURNING_METHODS);
         return (method !== null &&
-            [
-                "map",
-                "filter",
-                "flatMap",
-                "slice",
-                "concat",
-                "toSorted",
-                "toReversed",
-                "toSpliced",
-            ].includes(method.name) &&
             isKnownArrayExpression(sourceCode, method.object, visited));
     }
     if (node.type !== "Identifier")

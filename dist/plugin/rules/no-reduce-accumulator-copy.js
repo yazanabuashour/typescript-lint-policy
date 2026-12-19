@@ -1,6 +1,7 @@
 import { defineRule } from "@oxlint/plugins";
-import { arrayMethodTarget, isKnownArrayExpression, resolveArrayBinding, } from "../shared/array-method.js";
-import { unwrapExpression } from "../shared/ast.js";
+import { isKnownArrayExpression, matchArrayMethod, resolveArrayBinding, } from "../shared/array-method.js";
+import { hasAsciiEscape, unwrapExpression } from "../shared/ast.js";
+const REDUCE_METHODS = new Set(["reduce", "reduceRight"]);
 function enclosingReducer(node) {
     let parent = node.parent;
     while (parent !== null) {
@@ -14,10 +15,9 @@ function enclosingReducer(node) {
                 owner = owner.parent;
             if (owner?.type !== "CallExpression")
                 return null;
-            const method = arrayMethodTarget(owner.callee);
+            const method = matchArrayMethod(owner.callee, REDUCE_METHODS);
             const firstArgument = owner.arguments[0];
             if (method === null ||
-                (method.name !== "reduce" && method.name !== "reduceRight") ||
                 owner.arguments.length > 2 ||
                 firstArgument === undefined ||
                 unwrapExpression(firstArgument) !== callback)
@@ -62,6 +62,19 @@ function isGlobalCopyOwner(sourceCode, node, name) {
     const variable = resolveArrayBinding(sourceCode, node);
     return variable === null || variable.defs.length === 0;
 }
+const ARRAY_COPY_METHODS = new Set([
+    "concat",
+    "slice",
+    "toSpliced",
+    "toSorted",
+    "toReversed",
+    "with",
+]);
+const CANDIDATE_COPY_METHODS = new Set([
+    "assign",
+    "from",
+    ...ARRAY_COPY_METHODS,
+]);
 /** Reject non-spread copies of reducer accumulators; pair with oxc/no-accumulating-spread. */
 export const noReduceAccumulatorCopyRule = defineRule({
     meta: {
@@ -75,8 +88,12 @@ export const noReduceAccumulatorCopyRule = defineRule({
     },
     createOnce(context) {
         return {
+            before() {
+                const text = context.sourceCode.text;
+                return text.includes("reduce") || hasAsciiEscape(text);
+            },
             CallExpression(node) {
-                const method = arrayMethodTarget(node.callee);
+                const method = matchArrayMethod(node.callee, CANDIDATE_COPY_METHODS);
                 if (method === null)
                     return;
                 const reducer = enclosingReducer(node);
@@ -102,14 +119,7 @@ export const noReduceAccumulatorCopyRule = defineRule({
                     const source = node.arguments[0];
                     copiesAccumulator = source !== undefined && isAccumulator(source);
                 }
-                else if ([
-                    "concat",
-                    "slice",
-                    "toSpliced",
-                    "toSorted",
-                    "toReversed",
-                    "with",
-                ].includes(method.name)) {
+                else if (ARRAY_COPY_METHODS.has(method.name)) {
                     const initialValue = reducer.initialValue;
                     const arrayAccumulator = initialValue !== undefined &&
                         isKnownArrayExpression(context.sourceCode, initialValue);

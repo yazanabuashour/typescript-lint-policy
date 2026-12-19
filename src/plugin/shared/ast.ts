@@ -21,19 +21,34 @@ function isNode(value: unknown): value is AstNode {
   )
 }
 
-/** Oxlint visitor keys identify children; never follow the parent reference. */
-export function* childNodes(
+/** Visit every AST child using Oxlint visitor keys without following parent pointers. */
+export function forEachChildNode(
   node: AstNode,
   visitorKeys: VisitorKeys,
-): Iterable<AstNode> {
-  const keys = visitorKeys[node.type] ?? []
+  visit: (child: AstNode) => void,
+): void {
+  const keys = visitorKeys[node.type]
 
-  for (const [key, value] of Object.entries(node)) {
-    if (!keys.includes(key)) continue
+  if (keys === undefined || keys.length === 0) return
 
-    if (isNode(value)) yield value
-    else if (Array.isArray(value)) {
-      for (const child of value) if (isNode(child)) yield child
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index]
+
+    if (key === undefined) continue
+
+    const descriptor = Object.getOwnPropertyDescriptor(node, key)
+
+    if (descriptor === undefined) continue
+    const value: unknown = descriptor.value
+
+    if (isNode(value)) {
+      visit(value)
+    } else if (Array.isArray(value)) {
+      for (let itemIndex = 0; itemIndex < value.length; itemIndex += 1) {
+        const child: unknown = value[itemIndex]
+
+        if (isNode(child)) visit(child)
+      }
     }
   }
 }
@@ -106,4 +121,12 @@ export function literalStringValue(
   return expression?.type === "Literal" && typeof expression.value === "string"
     ? expression.value
     : null
+}
+
+const ASCII_ESCAPE =
+  /\\(?:u(?:00[2-7]|\{0*[2-7])|x[2-7]|[1-7]|0[0-7]|[\r\n\u2028\u2029]|[ac-eg-mo-qswyzA-Z89_:])/u
+
+/** Return whether source text contains an escape or line continuation that can alter an ASCII identifier or string literal. */
+export function hasAsciiEscape(text: string): boolean {
+  return text.includes("\\") && ASCII_ESCAPE.test(text)
 }

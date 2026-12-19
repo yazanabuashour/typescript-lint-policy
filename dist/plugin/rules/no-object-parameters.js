@@ -1,6 +1,7 @@
 import { defineRule } from "@oxlint/plugins";
 import { functionParameterBindingName, functionParameterTypeAnnotation, } from "../shared/function-parameters.js";
-import { createTypeAliasEnvironment, resolvedTypeMatches, } from "../shared/type-alias-resolution.js";
+import { createTypeAliasEnvironment, resolvesToKeywordType, } from "../shared/type-alias-resolution.js";
+import { mayHaveTypeAliasDeclaration } from "../shared/type-bindings.js";
 /** Ban the broad object type on function inputs, including local aliases to object. */
 export const noObjectParametersRule = defineRule({
     meta: {
@@ -14,21 +15,17 @@ export const noObjectParametersRule = defineRule({
     },
     createOnce(context) {
         let environment = null;
-        const resolvesToObject = (type) => environment !== null &&
-            resolvedTypeMatches(type, environment, (resolved, matches) => {
-                if (resolved.type === "TSObjectKeyword")
-                    return true;
-                if (resolved.type === "TSParenthesizedType") {
-                    return matches(resolved.typeAnnotation);
-                }
-                return resolved.type === "TSUnionType" && resolved.types.some(matches);
-            });
+        let fileMayHaveTypeAlias = false;
+        const getEnvironment = () => {
+            environment ??= createTypeAliasEnvironment(context.sourceCode.ast, context.sourceCode.visitorKeys, context.sourceCode.text);
+            return environment;
+        };
         const checkParameters = (node) => {
             for (const parameter of node.params) {
                 const annotation = functionParameterTypeAnnotation(parameter);
                 if (annotation === null || annotation === undefined)
                     continue;
-                if (!resolvesToObject(annotation.typeAnnotation))
+                if (!resolvesToKeywordType(annotation.typeAnnotation, "TSObjectKeyword", getEnvironment, fileMayHaveTypeAlias))
                     continue;
                 context.report({
                     node: annotation.typeAnnotation,
@@ -40,8 +37,16 @@ export const noObjectParametersRule = defineRule({
             }
         };
         return {
-            Program(node) {
-                environment = createTypeAliasEnvironment(node, context.sourceCode.visitorKeys);
+            before() {
+                environment = null;
+                const text = context.sourceCode.text;
+                if (!text.includes("object"))
+                    return false;
+                fileMayHaveTypeAlias = mayHaveTypeAliasDeclaration(text);
+                return true;
+            },
+            after() {
+                environment = null;
             },
             ArrowFunctionExpression: checkParameters,
             FunctionDeclaration: checkParameters,

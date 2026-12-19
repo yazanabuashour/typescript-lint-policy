@@ -1,4 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
+import { hasAsciiEscape } from "../shared/ast.js";
 import { isMatchPatternObject, isStringLiteral, propertyName, } from "./tagged-values.js";
 function isPlainProperty(property) {
     return (property.type === "Property" && !property.method && property.kind === "init");
@@ -15,6 +16,10 @@ export const noManualTaggedConstructionRule = defineRule({
     },
     createOnce(context) {
         return {
+            before() {
+                const text = context.sourceCode.text;
+                return text.includes("_tag") || hasAsciiEscape(text);
+            },
             ObjectExpression(node) {
                 if (isMatchPatternObject(node))
                     return;

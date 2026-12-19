@@ -1,7 +1,17 @@
 import { defineRule } from "@oxlint/plugins";
-import { createTypeAliasEnvironment } from "../shared/type-alias-resolution.js";
-import { functionBoundary, resolvedVariableForIdentifier, widenedBinding, } from "../shared/widened-binding.js";
+import { resolveVariable } from "../shared/scope.js";
+import { createTypeAliasEnvironment, } from "../shared/type-alias-resolution.js";
+import { functionBoundary, mayHaveWidenedConstBinding, widenedBinding, } from "../shared/widened-binding.js";
 import { assertedExpression, assertionIsNarrower, } from "../shared/widening-assertion-types.js";
+function isTriviallyBroadAssertionType(type) {
+    let current = type;
+    while (current.type === "TSParenthesizedType") {
+        current = current.typeAnnotation;
+    }
+    return (current.type === "TSUnknownKeyword" ||
+        current.type === "TSAnyKeyword" ||
+        current.type === "TSObjectKeyword");
+}
 /** Detect immutable local bindings that erase a known type and are later asserted back to a narrower type. */
 export const noWidenThenAssertRule = defineRule({
     meta: {
@@ -13,21 +23,24 @@ export const noWidenThenAssertRule = defineRule({
             widenThenAssert: 'Binding "{{name}}" discards type evidence and later recreates it with an assertion. Keep the precise type from initialization through use; parse boundary input once.',
         },
     },
-    create(context) {
-        const scopes = context.sourceCode.scopeManager.scopes;
-        const environment = createTypeAliasEnvironment(context.sourceCode.ast, context.sourceCode.visitorKeys);
+    createOnce(context) {
+        const getEnvironment = () => createTypeAliasEnvironment(context.sourceCode.ast, context.sourceCode.visitorKeys, context.sourceCode.text);
         const checkAssertion = (node) => {
             const expression = assertedExpression(node);
-            if (expression.type !== "Identifier")
+            if (expression.type !== "Identifier" ||
+                isTriviallyBroadAssertionType(node.typeAnnotation))
                 return;
-            const variable = resolvedVariableForIdentifier(scopes, expression);
+            const boundary = functionBoundary(node);
+            if (!mayHaveWidenedConstBinding(node, expression.name, boundary))
+                return;
+            const variable = resolveVariable(context.sourceCode, expression);
             if (variable === null)
                 return;
-            const widened = widenedBinding(variable, scopes, environment);
+            const widened = widenedBinding(variable, context.sourceCode, getEnvironment);
             if (widened === null ||
                 node.start <= widened.declaredAt ||
-                functionBoundary(node) !== widened.boundary ||
-                !assertionIsNarrower(context.sourceCode.text, widened.broadKind, widened.evidence, node.typeAnnotation, environment)) {
+                boundary !== widened.boundary ||
+                !assertionIsNarrower(context.sourceCode.text, widened.broadKind, widened.evidence, node.typeAnnotation, getEnvironment())) {
                 return;
             }
             context.report({

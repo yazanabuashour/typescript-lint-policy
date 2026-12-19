@@ -1,5 +1,6 @@
 import { defineRule } from "@oxlint/plugins"
 
+import { hasAsciiEscape } from "../shared/ast.ts"
 import { isGlobalReflectMethodCall } from "../shared/reflect-method.ts"
 
 /** Ban Reflect.apply, which bypasses ordinary typed function calls. */
@@ -17,6 +18,11 @@ export const noReflectApplyRule = defineRule({
   },
   createOnce(context) {
     return {
+      before() {
+        const text = context.sourceCode.text
+
+        return text.includes("Reflect") || hasAsciiEscape(text)
+      },
       CallExpression(node) {
         if (
           node.callee.type === "Super" ||

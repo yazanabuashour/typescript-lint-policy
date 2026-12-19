@@ -35,7 +35,13 @@ function isExistenceProbe(node: ESTree.UnaryExpression): boolean {
 
   if (parent.type !== "BinaryExpression") return false
 
-  if (!["===", "!==", "==", "!="].includes(parent.operator)) return false
+  if (
+    parent.operator !== "===" &&
+    parent.operator !== "!==" &&
+    parent.operator !== "==" &&
+    parent.operator !== "!="
+  )
+    return false
   const other = parent.left === node ? parent.right : parent.left
 
   return other.type === "Literal" && other.value === "undefined"
@@ -64,20 +70,18 @@ export const noRuntimeTypeofRule = defineRule({
     ],
     defaultOptions: [{ allowInTypeGuards: false }],
   },
-  create(context) {
-    // SAFETY: Oxlint validates options against the rule schema before create.
-    const [option] = context.options as readonly RuntimeTypeofOptions[]
-    const allowInTypeGuards = option?.allowInTypeGuards === true
-
+  createOnce(context) {
     return {
       UnaryExpression(node) {
-        if (
-          node.operator === "typeof" &&
-          !isExistenceProbe(node) &&
-          (!allowInTypeGuards || !isInsideTypeGuard(node))
-        ) {
-          context.report({ node, messageId: "runtimeTypeof" })
-        }
+        if (node.operator !== "typeof" || isExistenceProbe(node)) return
+
+        // SAFETY: Oxlint validates options against the rule schema before createOnce.
+        const [option] = context.options as readonly RuntimeTypeofOptions[]
+
+        if (option?.allowInTypeGuards === true && isInsideTypeGuard(node))
+          return
+
+        context.report({ node, messageId: "runtimeTypeof" })
       },
     }
   },

@@ -1,4 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
+import { hasAsciiEscape } from "../shared/ast.js";
 import { resolveVariable } from "../shared/scope.js";
 const moduleMockMethods = new Set(["doMock", "mock", "unstable_mockModule"]);
 function importedName(node) {
@@ -31,11 +32,7 @@ function isTestFrameworkObject(sourceCode, expression) {
     });
 }
 function moduleMockCall(sourceCode, callee) {
-    if (!("property" in callee) ||
-        !("object" in callee) ||
-        !("computed" in callee))
-        return false;
-    if (!isTestFrameworkObject(sourceCode, callee.object))
+    if (callee.type !== "MemberExpression")
         return false;
     const property = callee.property;
     const method = callee.computed
@@ -48,7 +45,9 @@ function moduleMockCall(sourceCode, callee) {
         : property.type === "Identifier"
             ? property.name
             : null;
-    return method !== null && moduleMockMethods.has(method);
+    if (method === null || !moduleMockMethods.has(method))
+        return false;
+    return isTestFrameworkObject(sourceCode, callee.object);
 }
 /** Ban test framework module mocking in favor of real dependency seams. */
 export const noModuleMockingRule = defineRule({
@@ -63,6 +62,10 @@ export const noModuleMockingRule = defineRule({
     },
     createOnce(context) {
         return {
+            before() {
+                const text = context.sourceCode.text;
+                return (text.includes("mock") || text.includes("Mock") || hasAsciiEscape(text));
+            },
             CallExpression(node) {
                 if (node.callee.type === "Super" ||
                     node.callee.type === "V8IntrinsicExpression")

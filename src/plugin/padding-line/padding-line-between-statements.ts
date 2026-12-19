@@ -1,21 +1,27 @@
 // Derived from ESLint Stylistic's padding-line-between-statements; see NOTICE.md.
-import type { CreateRule, ESTree, SourceCode } from "@oxlint/plugins"
-import { getPaddingLineSequences, paddingTypes } from "./padding-types.ts"
-import type { StatementType } from "./statement-types.ts"
+import type { CreateOnceRule, ESTree, SourceCode } from "@oxlint/plugins"
+import { containsExoticNewlines } from "./padding-line-ast.ts"
+import {
+  type BlankLinePolicy,
+  hasFastBlankLineBetween,
+  hasPaddingLineBetween,
+  reportMissingBlankLine,
+} from "./padding-types.ts"
+import type { NodeTestObject, StatementType } from "./statement-types.ts"
 import { statementTypes } from "./statement-types.ts"
 
 type ASTNode = ESTree.Node
 
-interface SelectorOption {
-  selector: string
+interface PredicateMatcher {
+  readonly test: (node: ASTNode, sourceCode: SourceCode) => boolean
 }
 
-type StatementMatcher = StatementType | SelectorOption
+type StatementMatcher = StatementType | PredicateMatcher
 
-type StatementOption = StatementMatcher | StatementMatcher[]
+type StatementOption = StatementMatcher | readonly StatementMatcher[]
 
 interface PaddingConfiguration {
-  blankLine: keyof typeof paddingTypes
+  blankLine: BlankLinePolicy
   prev: StatementOption
   next: StatementOption
 }
@@ -23,77 +29,138 @@ interface PaddingConfiguration {
 /** Padding configurations; for each statement pair, the last match wins. */
 export type RuleOptions = readonly PaddingConfiguration[]
 
-type SelectorMatches = ReadonlyMap<string, ReadonlySet<ASTNode>>
+type MatcherFn = (
+  statement: ASTNode,
+  sourceCode: SourceCode,
+  getHasExoticNewlines: () => boolean,
+) => boolean
 
-type Scope = { upper: Scope; prevNode: ASTNode | null } | null
+type CompiledMatcher = MatcherFn | null
 
-const statementContainers = new Set([
-  "BlockStatement",
-  "Program",
-  "StaticBlock",
-  "SwitchCase",
-  "SwitchStatement",
-  "TSInterfaceBody",
-  "TSModuleBlock",
-  "TSTypeLiteral",
-])
+interface CompiledConfiguration {
+  readonly blankLine: BlankLinePolicy
+  readonly prev: CompiledMatcher
+  readonly next: CompiledMatcher
+}
 
-// Statement types are names; anything else is a selector object.
-function isSelectorOption(
+function isStatementList(
+  option: StatementOption,
+): option is readonly StatementMatcher[] {
+  return Array.isArray(option)
+}
+
+function isPredicateMatcher(
   matcher: StatementMatcher,
-): matcher is SelectorOption {
+): matcher is PredicateMatcher {
   return matcher instanceof Object
 }
 
-function matchesStatement(
-  node: ASTNode,
-  type: StatementOption,
-  selectorMatches: SelectorMatches,
-  sourceCode: SourceCode,
-): boolean {
+function compileMatcher(option: StatementOption): CompiledMatcher {
+  if (option === "*") return null
+
+  if (isStatementList(option)) {
+    const byType = new Map<string, MatcherFn[]>()
+    const fallback: MatcherFn[] = []
+
+    for (const item of option) {
+      if (item === "*") return null
+
+      if (isPredicateMatcher(item)) {
+        fallback.push(item.test)
+        continue
+      }
+
+      const tester: NodeTestObject = statementTypes[item]
+
+      if (tester.nodeTypes === undefined) {
+        fallback.push(tester.test)
+        continue
+      }
+
+      for (const nodeType of tester.nodeTypes) {
+        let matchers = byType.get(nodeType)
+
+        if (matchers === undefined) {
+          matchers = []
+          byType.set(nodeType, matchers)
+        }
+
+        matchers.push(tester.test)
+      }
+    }
+
+    return (statement, sourceCode, getHasExoticNewlines) => {
+      const typed = byType.get(statement.type)
+
+      if (typed !== undefined) {
+        for (let index = 0; index < typed.length; index += 1) {
+          if (typed[index]?.(statement, sourceCode, getHasExoticNewlines)) {
+            return true
+          }
+        }
+      }
+
+      for (let index = 0; index < fallback.length; index += 1) {
+        if (fallback[index]?.(statement, sourceCode, getHasExoticNewlines)) {
+          return true
+        }
+      }
+
+      return false
+    }
+  }
+
+  if (isPredicateMatcher(option)) return option.test
+
+  return statementTypes[option].test
+}
+
+function isPairedStatementChild(node: ASTNode): boolean {
+  const type = node.type
+
+  return (
+    type.endsWith("Statement") ||
+    type.endsWith("Declaration") ||
+    type === "SwitchCase" ||
+    type === "TSDeclareFunction" ||
+    type === "TSMethodSignature"
+  )
+}
+
+function unwrapLabels(node: ASTNode): ASTNode {
   let statement = node
 
   while (statement.type === "LabeledStatement") statement = statement.body
 
-  if (Array.isArray(type))
-    return type.some((item) =>
-      matchesStatement(statement, item, selectorMatches, sourceCode),
-    )
-
-  if (isSelectorOption(type))
-    return selectorMatches.get(type.selector)?.has(statement) ?? false
-
-  return statementTypes[type].test(statement, sourceCode)
+  return statement
 }
 
-// The last matching configuration wins.
-function getPaddingType(
-  options: RuleOptions,
+// The last matching configuration wins; callers pass pre-reversed compiled options.
+function getPaddingPolicy(
+  reversedOptions: readonly CompiledConfiguration[],
   prevNode: ASTNode,
   nextNode: ASTNode,
-  selectorMatches: SelectorMatches,
   sourceCode: SourceCode,
-): (typeof paddingTypes)[keyof typeof paddingTypes] {
-  for (const configure of options.toReversed()) {
+  getHasExoticNewlines: () => boolean,
+): BlankLinePolicy {
+  const prevStatement = unwrapLabels(prevNode)
+  const nextStatement = unwrapLabels(nextNode)
+
+  for (let index = 0; index < reversedOptions.length; index += 1) {
+    const configure = reversedOptions[index]
+
     if (
-      matchesStatement(prevNode, configure.prev, selectorMatches, sourceCode) &&
-      matchesStatement(nextNode, configure.next, selectorMatches, sourceCode)
+      configure !== undefined &&
+      (configure.prev === null ||
+        configure.prev(prevStatement, sourceCode, getHasExoticNewlines)) &&
+      (configure.next === null ||
+        configure.next(nextStatement, sourceCode, getHasExoticNewlines))
     ) {
-      return paddingTypes[configure.blankLine]
+      return configure.blankLine
     }
   }
 
-  return paddingTypes.any
-}
-
-function collectSelectors(option: StatementOption, selectors: Set<string>) {
-  if (Array.isArray(option)) {
-    for (const item of option) collectSelectors(item, selectors)
-
-    return
-  }
-
-  if (isSelectorOption(option)) selectors.add(option.selector)
+  return "any"
 }
 
 const meta = {
@@ -107,116 +174,99 @@ const meta = {
   messages: {
     expectedBlankLine: "Expected blank line before this statement.",
   },
-} satisfies CreateRule["meta"]
+} satisfies CreateOnceRule["meta"]
 
 /** Build a padding-line rule from caller-owned, typed options. */
 export default function createPaddingLineRule(
   options: RuleOptions,
-): CreateRule {
-  const selectors = new Set<string>()
-
-  for (const configure of options) {
-    collectSelectors(configure.prev, selectors)
-    collectSelectors(configure.next, selectors)
-  }
+): CreateOnceRule {
+  const reversedOptions: readonly CompiledConfiguration[] = options
+    .toReversed()
+    .map((configure) => ({
+      blankLine: configure.blankLine,
+      prev: compileMatcher(configure.prev),
+      next: compileMatcher(configure.next),
+    }))
 
   return {
     meta,
-    create(context) {
-      const sourceCode = context.sourceCode
+    createOnce(context) {
+      let hasExoticNewlines: boolean | null = null
 
-      const selectorMatches = new Map(
-        Array.from(selectors, (selector) => [selector, new Set<ASTNode>()]),
-      )
+      const getHasExoticNewlines = (): boolean => {
+        hasExoticNewlines ??= containsExoticNewlines(context.sourceCode.text)
 
-      const pendingPairs: { prevNode: ASTNode; nextNode: ASTNode }[] = []
-      let scopeInfo: Scope = null
-
-      function enterScope(): void {
-        scopeInfo = { upper: scopeInfo, prevNode: null }
+        return hasExoticNewlines
       }
 
-      function exitScope(): void {
-        if (scopeInfo) scopeInfo = scopeInfo.upper
-      }
+      function verifyList(nodes: readonly ASTNode[]): void {
+        if (nodes.length < 2) return
 
-      // Pair each statement with the previous statement in the same container.
-      function verify(node: ASTNode): void {
-        if (!node.parent || !statementContainers.has(node.parent.type)) return
+        const sourceCode = context.sourceCode
+        const text = sourceCode.text
+        let prevNode: ASTNode | null = null
 
-        if (scopeInfo === null)
-          throw new Error("Padding rule invariant: statement outside a scope")
+        for (let index = 0; index < nodes.length; index += 1) {
+          const node = nodes[index]
 
-        const prevNode = scopeInfo.prevNode
+          if (node === undefined || !isPairedStatementChild(node)) continue
 
-        if (prevNode) pendingPairs.push({ prevNode, nextNode: node })
+          if (prevNode !== null) {
+            if (!hasFastBlankLineBetween(prevNode, node, text)) {
+              const policy = getPaddingPolicy(
+                reversedOptions,
+                prevNode,
+                node,
+                sourceCode,
+                getHasExoticNewlines,
+              )
 
-        scopeInfo.prevNode = node
-      }
+              if (
+                policy === "always" &&
+                !hasPaddingLineBetween(
+                  prevNode,
+                  node,
+                  sourceCode,
+                  getHasExoticNewlines(),
+                )
+              ) {
+                reportMissingBlankLine(context, prevNode, node)
+              }
+            }
+          }
 
-      // Selector matches are complete only after the whole program is visited.
-      function verifyPendingPairs(): void {
-        for (const { prevNode, nextNode } of pendingPairs) {
-          const type = getPaddingType(
-            options,
-            prevNode,
-            nextNode,
-            selectorMatches,
-            sourceCode,
-          )
-
-          const paddingLines = getPaddingLineSequences(
-            prevNode,
-            nextNode,
-            sourceCode,
-          )
-
-          type.verify(context, prevNode, nextNode, paddingLines)
+          prevNode = node
         }
       }
 
-      function verifyThenEnterScope(node: ASTNode): void {
-        verify(node)
-        enterScope()
-      }
-
-      const selectorMatchListeners = Object.fromEntries(
-        Array.from(selectorMatches, ([selector, matches]) => [
-          selector,
-          (node: ASTNode): void => {
-            matches.add(node)
-          },
-        ]),
-      )
-
       return {
-        Program: enterScope,
-        "Program:exit": () => {
-          verifyPendingPairs()
-          exitScope()
+        before() {
+          hasExoticNewlines = null
         },
-        BlockStatement: enterScope,
-        "BlockStatement:exit": exitScope,
-        SwitchStatement: enterScope,
-        "SwitchStatement:exit": exitScope,
-        SwitchCase: verifyThenEnterScope,
-        "SwitchCase:exit": exitScope,
-        StaticBlock: enterScope,
-        "StaticBlock:exit": exitScope,
-
-        TSInterfaceBody: enterScope,
-        "TSInterfaceBody:exit": exitScope,
-        TSModuleBlock: enterScope,
-        "TSModuleBlock:exit": exitScope,
-        TSTypeLiteral: enterScope,
-        "TSTypeLiteral:exit": exitScope,
-        TSDeclareFunction: verifyThenEnterScope,
-        "TSDeclareFunction:exit": exitScope,
-        TSMethodSignature: verifyThenEnterScope,
-        "TSMethodSignature:exit": exitScope,
-
-        ":statement": verify,
-        ...selectorMatchListeners,
+        Program(node) {
+          verifyList(node.body)
+        },
+        BlockStatement(node) {
+          verifyList(node.body)
+        },
+        StaticBlock(node) {
+          verifyList(node.body)
+        },
+        SwitchCase(node) {
+          verifyList(node.consequent)
+        },
+        SwitchStatement(node) {
+          verifyList(node.cases)
+        },
+        TSInterfaceBody(node) {
+          verifyList(node.body)
+        },
+        TSModuleBlock(node) {
+          verifyList(node.body)
+        },
+        TSTypeLiteral(node) {
+          verifyList(node.members)
+        },
       }
     },
   }

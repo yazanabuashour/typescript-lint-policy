@@ -1,5 +1,5 @@
 import { hasVisibleTypeBinding, visibleTypeDeclaration, } from "./type-alias-resolution.js";
-import { childNodes } from "./ast.js";
+import { forEachChildNode } from "./ast.js";
 export function unwrapExpressionParentheses(expression) {
     let current = expression;
     while (current.type === "ParenthesizedExpression")
@@ -100,7 +100,9 @@ function referenceBindings(type, environment) {
                 return null;
             bindings.push(declaration);
         }
-        nodes.push(...childNodes(node, environment.visitorKeys));
+        forEachChildNode(node, environment.visitorKeys, (child) => {
+            nodes.push(child);
+        });
     }
     return bindings;
 }

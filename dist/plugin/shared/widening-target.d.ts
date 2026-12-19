@@ -4,4 +4,4 @@ export type WideningTargetKind = "anonymous object" | "generic container" | "obj
 export type WideningTarget = {
     readonly kind: WideningTargetKind;
 };
-export declare function classifyWideningTarget(type: ESTree.TSType, environment: TypeEnvironment): WideningTarget | null;
+export declare function classifyWideningTarget(type: ESTree.TSType, getEnvironment: () => TypeEnvironment, fileMayHaveTypeAlias?: boolean): WideningTarget | null;

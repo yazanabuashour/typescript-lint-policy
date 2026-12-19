@@ -1,5 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
-import { getMemberPropertyName, isIdentifier, unwrapExpression, } from "../shared/ast.js";
+import { getMemberPropertyName, hasAsciiEscape, isIdentifier, unwrapExpression, } from "../shared/ast.js";
 const TEST_FILE_PATTERN = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 const EFFECT_RUNTIME_METHODS = new Set([
     "runCallback",
@@ -37,10 +37,16 @@ export const noManualEffectRuntimeInTestsRule = defineRule({
             description: "Disallow manually creating or running Effect runtimes in tests.",
         },
     },
-    create(context) {
-        if (!TEST_FILE_PATTERN.test(context.filename))
-            return {};
+    createOnce(context) {
         return {
+            before() {
+                if (!TEST_FILE_PATTERN.test(context.filename))
+                    return false;
+                const text = context.sourceCode.text;
+                return (text.includes("Effect") ||
+                    text.includes("ManagedRuntime") ||
+                    hasAsciiEscape(text));
+            },
             CallExpression(node) {
                 const runner = manualRunnerName(node.callee);
                 if (runner === null)

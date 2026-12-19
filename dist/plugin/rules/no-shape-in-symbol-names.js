@@ -1,7 +1,8 @@
 import { defineRule } from "@oxlint/plugins";
-const FORBIDDEN_SYMBOL_NAME = "shape";
+import { hasAsciiEscape } from "../shared/ast.js";
+const FORBIDDEN_SYMBOL_PATTERN = /[sS][hH][aA][pP][eE]/u;
 function containsForbiddenSymbolName(name) {
-    return name.toLowerCase().includes(FORBIDDEN_SYMBOL_NAME);
+    return name.length >= 5 && FORBIDDEN_SYMBOL_PATTERN.test(name);
 }
 /** Return whether an identifier names a statically accessed member owned by another value. */
 function isBorrowedMemberName(node) {
@@ -32,6 +33,10 @@ export const noForbiddenTermInSymbolNamesRule = defineRule({
             });
         };
         return {
+            before() {
+                const text = context.sourceCode.text;
+                return FORBIDDEN_SYMBOL_PATTERN.test(text) || hasAsciiEscape(text);
+            },
             Identifier: reportForbiddenSymbolName,
             PrivateIdentifier: reportForbiddenSymbolName,
             JSXIdentifier: reportForbiddenSymbolName,

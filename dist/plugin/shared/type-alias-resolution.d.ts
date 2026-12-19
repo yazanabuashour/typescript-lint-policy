@@ -1,11 +1,8 @@
 import type { ESTree } from "@oxlint/plugins";
-import { type VisitorKeys } from "./ast.ts";
-type TypeScope = ESTree.Node;
-type TypeBinding = {
-    readonly declaration: ESTree.Node;
-    readonly scope: TypeScope;
-};
+import type { VisitorKeys } from "./ast.ts";
+import { type TypeBinding } from "./type-bindings.ts";
 export type TypeAliasEnvironment = {
+    readonly aliasNames: ReadonlySet<string>;
     readonly bindingsByName: ReadonlyMap<string, readonly TypeBinding[]>;
     readonly visitorKeys: VisitorKeys;
 };
@@ -13,7 +10,7 @@ export type ResolvedTypeMatcher = (type: ESTree.TSType, matches: (child: ESTree.
 export type TypeResolver = <Result>(type: ESTree.TSType, visitor: ResolvedTypeVisitor<Result>) => Result;
 export type ResolvedTypeVisitor<Result> = (type: ESTree.TSType, resolve: TypeResolver) => Result;
 /** Collect every lexical type alias and competing type binding in a program. */
-export declare function createTypeAliasEnvironment(program: ESTree.Program, visitorKeys: VisitorKeys): TypeAliasEnvironment;
+export declare function createTypeAliasEnvironment(program: ESTree.Program, visitorKeys: VisitorKeys, sourceText?: string): TypeAliasEnvironment;
 /** Resolve a unique visible type declaration, respecting lexical shadowing. */
 export declare function visibleTypeDeclaration(name: string, use: ESTree.Node, environment: TypeAliasEnvironment): ESTree.Node | null;
 /** Resolve the nearest visible alias with this name, respecting lexical shadowing. */
@@ -24,4 +21,5 @@ export declare function hasVisibleTypeBinding(name: string, use: ESTree.Node, en
 export declare function resolveType<Result>(type: ESTree.TSType, environment: TypeAliasEnvironment, visitor: ResolvedTypeVisitor<Result>): Result;
 /** Match a resolved type with the same predicate throughout its children. */
 export declare function resolvedTypeMatches(type: ESTree.TSType, environment: TypeAliasEnvironment, matcher: ResolvedTypeMatcher): boolean;
-export {};
+/** Return whether a type (directly, in a union, or via a local alias) resolves to a target keyword type. */
+export declare function resolvesToKeywordType(type: ESTree.TSType, keyword: "TSObjectKeyword" | "TSUnknownKeyword", getEnvironment: () => TypeAliasEnvironment, fileMayHaveTypeAlias?: boolean): boolean;

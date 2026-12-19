@@ -1,3 +1,3 @@
-import type { CreateRule } from "@oxlint/plugins";
+import type { CreateOnceRule } from "@oxlint/plugins";
 /** Restore structural blank lines with whitespace-only fixes; keep local short bindings and overloads grouped. */
-export declare const requireReadableSpacingRule: CreateRule;
+export declare const requireReadableSpacingRule: CreateOnceRule;

@@ -1,7 +1,9 @@
 import { defineRule } from "@oxlint/plugins";
-import { createTypeEnvironment, } from "../shared/type-environment.js";
+import { hasAsciiEscape } from "../shared/ast.js";
+import { createTypeEnvironment, TRANSPARENT_WRAPPERS, typeReferenceName, } from "../shared/type-environment.js";
 import { classifyUnsafeDictionary, classifyUnsafeDictionaryValue, } from "../shared/unsafe-dictionary.js";
 import { visibleTypeAlias } from "../shared/type-alias-resolution.js";
+import { mayHaveTypeAliasDeclaration } from "../shared/type-bindings.js";
 const typeNodeKinds = new Set([
     "JSDocNonNullableType",
     "JSDocNullableType",
@@ -44,9 +46,6 @@ const typeNodeKinds = new Set([
 function isTypeNode(node) {
     return typeNodeKinds.has(node.type);
 }
-function typeReferenceName(type) {
-    return type.typeName.type === "Identifier" ? type.typeName.name : null;
-}
 function isInsideTypeAliasDeclaration(node) {
     let current = node.parent;
     while (current !== null && current.type !== "Program") {
@@ -64,26 +63,32 @@ function isPlainAliasConsumerUse(node, environment) {
         visibleTypeAlias(name, node, environment.typeAliases) !== null &&
         !isInsideTypeAliasDeclaration(node));
 }
-function shouldReportType(node, environment) {
+const DICTIONARY_REFERENCE_NAMES = new Set([
+    ...TRANSPARENT_WRAPPERS,
+    "Omit",
+    "Pick",
+    "Record",
+]);
+const UNSAFE_VALUE_HINT = /\b(?:unknown|any|object|never)\b|\{\s*(?:(?:\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*(?:\r\n|[\r\n\u2028\u2029]))\s*)*\}/u;
+function isInsideTypeParameterConstraint(node) {
     let child = node;
     while (child.parent !== null && child.parent.type !== "Program") {
         if (child.parent.type === "TSTypeParameter" &&
             child.parent.constraint === child)
-            return false;
+            return true;
         child = child.parent;
     }
-    if (isPlainAliasConsumerUse(node, environment))
-        return false;
-    if (classifyUnsafeDictionary(node, environment) === null)
-        return false;
+    return false;
+}
+function hasUnsafeDictionaryAncestor(node, environment) {
     let current = node.parent;
     while (current !== null && current.type !== "Program") {
         if (isTypeNode(current) &&
             classifyUnsafeDictionary(current, environment) !== null)
-            return false;
+            return true;
         current = current.parent;
     }
-    return true;
+    return false;
 }
 /** Disallow object-dictionary contracts whose direct value type is an unsafe escape hatch. */
 export const noUnsafeDictionaryTypeRule = defineRule({
@@ -98,30 +103,63 @@ export const noUnsafeDictionaryTypeRule = defineRule({
     },
     createOnce(context) {
         let environment = null;
+        let fileMayHaveTypeAlias = false;
+        const getEnvironment = () => {
+            environment ??= createTypeEnvironment(context.sourceCode.ast, context.sourceCode.visitorKeys, context.sourceCode.text);
+            return environment;
+        };
         const report = (node, value) => {
             context.report({ node, messageId: "unsafeDictionary", data: { value } });
         };
         const reportIfUnsafe = (node) => {
-            if (environment === null || !shouldReportType(node, environment))
+            if (node.type === "TSTypeReference") {
+                const name = typeReferenceName(node);
+                if (name === null)
+                    return;
+                if (!DICTIONARY_REFERENCE_NAMES.has(name)) {
+                    if (!fileMayHaveTypeAlias ||
+                        !getEnvironment().typeAliases.aliasNames.has(name)) {
+                        return;
+                    }
+                }
+            }
+            else if (node.type === "TSTypeLiteral" &&
+                !node.members.some((member) => member.type === "TSIndexSignature")) {
                 return;
-            const unsafe = classifyUnsafeDictionary(node, environment);
-            if (unsafe === null)
+            }
+            const currentEnvironment = getEnvironment();
+            const unsafe = classifyUnsafeDictionary(node, currentEnvironment);
+            if (unsafe === null ||
+                isInsideTypeParameterConstraint(node) ||
+                isPlainAliasConsumerUse(node, currentEnvironment) ||
+                hasUnsafeDictionaryAncestor(node, currentEnvironment)) {
                 return;
+            }
             report(node, unsafe.unsafeValue);
         };
         return {
-            Program(node) {
-                environment = createTypeEnvironment(node, context.sourceCode.visitorKeys);
+            before() {
+                environment = null;
+                const text = context.sourceCode.text;
+                if (!((text.includes("[") || text.includes("Record")) &&
+                    UNSAFE_VALUE_HINT.test(text)) &&
+                    !hasAsciiEscape(text)) {
+                    return false;
+                }
+                fileMayHaveTypeAlias = mayHaveTypeAliasDeclaration(text);
+                return true;
+            },
+            after() {
+                environment = null;
             },
             TSTypeReference: reportIfUnsafe,
             TSTypeLiteral: reportIfUnsafe,
             TSMappedType: reportIfUnsafe,
             TSIndexSignature(node) {
-                if (environment === null ||
-                    node.typeAnnotation === null ||
+                if (node.typeAnnotation === null ||
                     node.parent.type === "TSTypeLiteral")
                     return;
-                const unsafe = classifyUnsafeDictionaryValue(node.typeAnnotation.typeAnnotation, environment);
+                const unsafe = classifyUnsafeDictionaryValue(node.typeAnnotation.typeAnnotation, getEnvironment());
                 if (unsafe !== null)
                     report(node, unsafe.unsafeValue);
             },

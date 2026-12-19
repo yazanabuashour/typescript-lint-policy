@@ -46,7 +46,7 @@ export const namespaceNodeImportsRule = defineRule({
         "Require canonical namespace imports for Node.js built-in modules.",
     },
   },
-  create(context) {
+  createOnce(context) {
     return {
       ImportDeclaration(node) {
         const source = literalStringValue(node.source)

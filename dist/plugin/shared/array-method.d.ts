@@ -1,8 +1,8 @@
 import type { ESTree, SourceCode, Variable } from "@oxlint/plugins";
 /** Resolve a local binding by scope, not by identifier spelling. */
 export declare function resolveArrayBinding(sourceCode: SourceCode, node: ESTree.Node): Variable | null;
-/** Read static method names, including computed string literals, without evaluating expressions. */
-export declare function arrayMethodTarget(node: ESTree.Node): {
+/** Match a static method name (including computed string literals) against an allowed set without allocating on misses. */
+export declare function matchArrayMethod(node: ESTree.Node, names: ReadonlySet<string>): {
     readonly name: string;
     readonly object: ESTree.Node;
 } | null;

@@ -1,15 +1,33 @@
 import type { ESTree } from "@oxlint/plugins"
 import { defineRule } from "@oxlint/plugins"
-import { createTypeAliasEnvironment } from "../shared/type-alias-resolution.ts"
+import { resolveVariable } from "../shared/scope.ts"
+import {
+  createTypeAliasEnvironment,
+  type TypeAliasEnvironment,
+} from "../shared/type-alias-resolution.ts"
 import {
   functionBoundary,
-  resolvedVariableForIdentifier,
+  mayHaveWidenedConstBinding,
   widenedBinding,
 } from "../shared/widened-binding.ts"
 import {
   assertedExpression,
   assertionIsNarrower,
 } from "../shared/widening-assertion-types.ts"
+
+function isTriviallyBroadAssertionType(type: ESTree.TSType): boolean {
+  let current = type
+
+  while (current.type === "TSParenthesizedType") {
+    current = current.typeAnnotation
+  }
+
+  return (
+    current.type === "TSUnknownKeyword" ||
+    current.type === "TSAnyKeyword" ||
+    current.type === "TSObjectKeyword"
+  )
+}
 
 /** Detect immutable local bindings that erase a known type and are later asserted back to a narrower type. */
 export const noWidenThenAssertRule = defineRule({
@@ -24,36 +42,49 @@ export const noWidenThenAssertRule = defineRule({
         'Binding "{{name}}" discards type evidence and later recreates it with an assertion. Keep the precise type from initialization through use; parse boundary input once.',
     },
   },
-  create(context) {
-    const scopes = context.sourceCode.scopeManager.scopes
-
-    const environment = createTypeAliasEnvironment(
-      context.sourceCode.ast,
-      context.sourceCode.visitorKeys,
-    )
+  createOnce(context) {
+    const getEnvironment = (): TypeAliasEnvironment =>
+      createTypeAliasEnvironment(
+        context.sourceCode.ast,
+        context.sourceCode.visitorKeys,
+        context.sourceCode.text,
+      )
 
     const checkAssertion = (
       node: ESTree.TSAsExpression | ESTree.TSTypeAssertion,
     ) => {
       const expression = assertedExpression(node)
 
-      if (expression.type !== "Identifier") return
+      if (
+        expression.type !== "Identifier" ||
+        isTriviallyBroadAssertionType(node.typeAnnotation)
+      )
+        return
 
-      const variable = resolvedVariableForIdentifier(scopes, expression)
+      const boundary = functionBoundary(node)
+
+      if (!mayHaveWidenedConstBinding(node, expression.name, boundary)) return
+
+      const variable = resolveVariable(context.sourceCode, expression)
 
       if (variable === null) return
-      const widened = widenedBinding(variable, scopes, environment)
+
+      const widened = widenedBinding(
+        variable,
+        context.sourceCode,
+        getEnvironment,
+      )
 
       if (
         widened === null ||
         node.start <= widened.declaredAt ||
-        functionBoundary(node) !== widened.boundary ||
+        boundary !== widened.boundary ||
         !assertionIsNarrower(
           context.sourceCode.text,
           widened.broadKind,
           widened.evidence,
           node.typeAnnotation,
-          environment,
+          getEnvironment(),
         )
       ) {
         return

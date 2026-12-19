@@ -2,9 +2,9 @@ import { defineRule } from "@oxlint/plugins"
 
 import {
   createTypeAliasEnvironment,
+  resolvesToKeywordType,
   type TypeAliasEnvironment,
 } from "../shared/type-alias-resolution.ts"
-import { resolvesToUnknown } from "../shared/unknown-types.ts"
 
 /** Ban named aliases that merely conceal TypeScript's unknown top type. */
 export const noUnknownTypeAliasesRule = defineRule({
@@ -20,19 +20,21 @@ export const noUnknownTypeAliasesRule = defineRule({
     },
   },
   createOnce(context) {
-    let environment: TypeAliasEnvironment | null = null
+    const getEnvironment = (): TypeAliasEnvironment =>
+      createTypeAliasEnvironment(
+        context.sourceCode.ast,
+        context.sourceCode.visitorKeys,
+        context.sourceCode.text,
+      )
 
     return {
-      Program(node) {
-        environment = createTypeAliasEnvironment(
-          node,
-          context.sourceCode.visitorKeys,
-        )
-      },
       TSTypeAliasDeclaration(node) {
         if (
-          environment === null ||
-          !resolvesToUnknown(node.typeAnnotation, environment)
+          !resolvesToKeywordType(
+            node.typeAnnotation,
+            "TSUnknownKeyword",
+            getEnvironment,
+          )
         )
           return
         context.report({

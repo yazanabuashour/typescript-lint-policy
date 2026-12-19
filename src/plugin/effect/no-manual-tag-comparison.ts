@@ -1,4 +1,5 @@
 import { defineRule } from "@oxlint/plugins"
+import { hasAsciiEscape } from "../shared/ast.ts"
 import {
   isInsideBroadEffectHandler,
   isTagMember,
@@ -21,6 +22,11 @@ export const noManualTagComparisonRule = defineRule({
   },
   createOnce(context) {
     return {
+      before() {
+        const text = context.sourceCode.text
+
+        return text.includes("_tag") || hasAsciiEscape(text)
+      },
       BinaryExpression(node) {
         if (
           tagMemberFromComparison(node) === undefined ||

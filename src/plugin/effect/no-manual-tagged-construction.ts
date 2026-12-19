@@ -1,5 +1,6 @@
 import type { ESTree } from "@oxlint/plugins"
 import { defineRule } from "@oxlint/plugins"
+import { hasAsciiEscape } from "../shared/ast.ts"
 import {
   isMatchPatternObject,
   isStringLiteral,
@@ -28,6 +29,11 @@ export const noManualTaggedConstructionRule = defineRule({
   },
   createOnce(context) {
     return {
+      before() {
+        const text = context.sourceCode.text
+
+        return text.includes("_tag") || hasAsciiEscape(text)
+      },
       ObjectExpression(node) {
         if (isMatchPatternObject(node)) return
 

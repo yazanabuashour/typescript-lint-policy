@@ -29,12 +29,13 @@ export const noServiceConstructorImportsRule = defineRule({
         'Do not import Effect service constructor "{{name}}" into runtime code. Import the owning Layer, yield the contextual service, and allow its requirements to propagate to the composition root.',
     },
   },
-  create(context) {
-    const isTestFile = TEST_FILE.test(context.filename.replaceAll("\\", "/"))
-
+  createOnce(context) {
     return {
+      before() {
+        return !TEST_FILE.test(context.filename.replaceAll("\\", "/"))
+      },
       ImportDeclaration(node) {
-        if (isTestFile || !isProjectLocalImport(node.source.value)) return
+        if (!isProjectLocalImport(node.source.value)) return
 
         for (const specifier of node.specifiers) {
           if (specifier.type !== "ImportSpecifier") continue

@@ -1,11 +1,10 @@
 import type { ESTree, SourceCode, Variable } from "@oxlint/plugins"
 import {
-  containsUnknownType,
   functionParameterBindingName,
   functionParameterTypeAnnotation,
 } from "./function-parameters.ts"
 import { isKnownEvidenceExpression } from "./expression-evidence.ts"
-import { childNodes } from "./ast.ts"
+import { forEachChildNode } from "./ast.ts"
 import { resolveVariable } from "./scope.ts"
 import { visibleTypeDeclaration } from "./type-alias-resolution.ts"
 import type { TypeEnvironment } from "./type-environment.ts"
@@ -17,7 +16,9 @@ export type FunctionExpression =
 
 export type FunctionSignature = FunctionExpression | ESTree.TSFunctionType
 
-function unwrapExpression(expression: ESTree.Expression): ESTree.Expression {
+export function unwrapExpression(
+  expression: ESTree.Expression,
+): ESTree.Expression {
   let current = expression
 
   while (
@@ -85,7 +86,9 @@ export function hasKnownEvidence(
   return hasKnownEvidence(sourceCode, declarator.init, visitedVariables)
 }
 
-function isFunctionExpression(node: ESTree.Node): node is FunctionExpression {
+export function isFunctionExpression(
+  node: ESTree.Node,
+): node is FunctionExpression {
   return (
     node.type === "ArrowFunctionExpression" ||
     node.type === "FunctionDeclaration" ||
@@ -93,6 +96,26 @@ function isFunctionExpression(node: ESTree.Node): node is FunctionExpression {
     node.type === "TSDeclareFunction" ||
     node.type === "TSEmptyBodyFunctionExpression"
   )
+}
+
+export function enclosingFunction(
+  node: ESTree.Node,
+): FunctionExpression | null {
+  let current: ESTree.Node | null = node.parent
+
+  while (current !== null && current.type !== "Program") {
+    if (
+      current.type === "ArrowFunctionExpression" ||
+      current.type === "FunctionDeclaration" ||
+      current.type === "FunctionExpression"
+    ) {
+      return current
+    }
+
+    current = current.parent
+  }
+
+  return null
 }
 
 export function localFunctionForCall(
@@ -208,7 +231,9 @@ function hasUnresolvedGenericReturn(
       if (parameters.some((parameter) => parameter === declaration)) return true
     }
 
-    nodes.push(...childNodes(node, environment.typeAliases.visitorKeys))
+    forEachChildNode(node, environment.typeAliases.visitorKeys, (child) => {
+      nodes.push(child)
+    })
   }
 
   return false
@@ -289,69 +314,4 @@ export function hasKnownCallArgumentEvidence(
     environment,
     visitedVariables,
   )
-}
-
-function typePredicateSubjectIndex(
-  sourceCode: SourceCode,
-  owner: FunctionSignature,
-): number | null {
-  const predicate = owner.returnType?.typeAnnotation
-
-  if (
-    predicate?.type !== "TSTypePredicate" ||
-    predicate.parameterName.type !== "Identifier"
-  ) {
-    return null
-  }
-
-  const predicateParameterName = predicate.parameterName.name
-
-  const index = owner.params.findIndex(
-    (parameter) =>
-      functionParameterBindingName(parameter, sourceCode) ===
-      predicateParameterName,
-  )
-
-  return index === -1 ? null : index
-}
-
-/** Calls are intentionally limited to explicit, same-file predicate signatures. */
-export function knownPredicateArgument(
-  sourceCode: SourceCode,
-  node: ESTree.CallExpression,
-  environment: TypeEnvironment,
-) {
-  if (
-    node.callee.type === "Super" ||
-    node.callee.type === "V8IntrinsicExpression"
-  )
-    return null
-  const owner = localFunctionForCall(sourceCode, node.callee)
-
-  if (owner === null) return null
-  const index = typePredicateSubjectIndex(sourceCode, owner)
-
-  if (index === null) return null
-  const parameter = owner.params[index]
-  const argument = node.arguments[index]
-
-  if (
-    parameter === undefined ||
-    argument === undefined ||
-    argument.type === "SpreadElement"
-  )
-    return null
-  const annotation = functionParameterTypeAnnotation(parameter)
-
-  if (!annotation || !containsUnknownType(annotation.typeAnnotation))
-    return null
-
-  if (!hasKnownCallArgumentEvidence(sourceCode, argument, environment))
-    return null
-
-  return {
-    owner,
-    argument,
-    parameter: functionParameterBindingName(parameter, sourceCode),
-  }
 }

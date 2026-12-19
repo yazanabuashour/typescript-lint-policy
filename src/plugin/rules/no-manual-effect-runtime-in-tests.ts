@@ -2,6 +2,7 @@ import { defineRule, type ESTree } from "@oxlint/plugins"
 
 import {
   getMemberPropertyName,
+  hasAsciiEscape,
   isIdentifier,
   unwrapExpression,
 } from "../shared/ast.ts"
@@ -52,10 +53,18 @@ export const noManualEffectRuntimeInTestsRule = defineRule({
         "Disallow manually creating or running Effect runtimes in tests.",
     },
   },
-  create(context) {
-    if (!TEST_FILE_PATTERN.test(context.filename)) return {}
-
+  createOnce(context) {
     return {
+      before() {
+        if (!TEST_FILE_PATTERN.test(context.filename)) return false
+        const text = context.sourceCode.text
+
+        return (
+          text.includes("Effect") ||
+          text.includes("ManagedRuntime") ||
+          hasAsciiEscape(text)
+        )
+      },
       CallExpression(node) {
         const runner = manualRunnerName(node.callee)
 

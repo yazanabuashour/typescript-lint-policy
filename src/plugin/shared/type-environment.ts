@@ -20,10 +20,17 @@ export type TypeEnvironment = {
   readonly typeAliases: TypeAliasEnvironment
 }
 
+const typeEnvironmentsByProgram = new WeakMap<ESTree.Program, TypeEnvironment>()
+
 export function createTypeEnvironment(
   program: ESTree.Program,
   visitorKeys: Readonly<Record<string, readonly string[]>>,
+  sourceText?: string,
 ): TypeEnvironment {
+  const cached = typeEnvironmentsByProgram.get(program)
+
+  if (cached !== undefined) return cached
+
   const interfaces = new Map<string, ESTree.TSInterfaceDeclaration[]>()
 
   for (const statement of program.body) {
@@ -39,10 +46,14 @@ export function createTypeEnvironment(
     interfaces.set(declaration.id.name, declarations)
   }
 
-  return {
+  const environment = {
     interfaces,
-    typeAliases: createTypeAliasEnvironment(program, visitorKeys),
+    typeAliases: createTypeAliasEnvironment(program, visitorKeys, sourceText),
   }
+
+  typeEnvironmentsByProgram.set(program, environment)
+
+  return environment
 }
 
 export function typeReferenceName(type: ESTree.TSTypeReference): string | null {
