@@ -1,33 +1,4 @@
-import { isFunction, isSingleLine, skipChainExpression, } from "./padding-line-ast.js";
-function isTypeList(type) {
-    return Array.isArray(type);
-}
-// Matches a node type whose first token is the given keyword.
-function newKeywordTester(type, keyword) {
-    if (!isTypeList(type)) {
-        return {
-            nodeTypes: [type],
-            test(node, sourceCode) {
-                return (node.type === type && sourceCode.text.startsWith(keyword, node.start));
-            },
-        };
-    }
-    const allowedTypes = new Set(type);
-    return {
-        nodeTypes: type,
-        test(node, sourceCode) {
-            return (allowedTypes.has(node.type) &&
-                sourceCode.text.startsWith(keyword, node.start));
-        },
-    };
-}
-function multiline(tester) {
-    const test = (node, sourceCode, getHasExoticNewlines) => tester.test(node, sourceCode, getHasExoticNewlines) &&
-        !isSingleLine(node, sourceCode.text, getHasExoticNewlines());
-    return tester.nodeTypes === undefined
-        ? { test }
-        : { nodeTypes: tester.nodeTypes, test };
-}
+import { isFunction, skipChainExpression } from "./padding-line-ast.js";
 function isIIFEStatement(node) {
     if (node.type === "ExpressionStatement") {
         let expression = skipChainExpression(node.expression);
@@ -215,7 +186,7 @@ function hasOnlyTrailingSemicolonsOrComments(text, start, end) {
     return true;
 }
 // A statement whose last token closes a block, plus do-while blocks and IIFEs.
-function isBlockLikeStatement(node, sourceCode) {
+export function isBlockLikeStatement(node, text) {
     if (node.type === "DoWhileStatement" && node.body.type === "BlockStatement") {
         return true;
     }
@@ -224,33 +195,5 @@ function isBlockLikeStatement(node, sourceCode) {
         return true;
     const block = statementTailBlock(node);
     return (block !== null &&
-        hasOnlyTrailingSemicolonsOrComments(sourceCode.text, block.end, node.end));
+        hasOnlyTrailingSemicolonsOrComments(text, block.end, node.end));
 }
-/** Statement matchers keyed by the names a padding configuration uses. */
-export const statementTypes = {
-    "*": { test: () => true },
-    "block-like": { test: isBlockLikeStatement },
-    class: newKeywordTester("ClassDeclaration", "class"),
-    do: newKeywordTester("DoWhileStatement", "do"),
-    for: newKeywordTester(["ForStatement", "ForInStatement", "ForOfStatement"], "for"),
-    function: {
-        nodeTypes: ["FunctionDeclaration"],
-        test: (node) => node.type === "FunctionDeclaration",
-    },
-    if: newKeywordTester("IfStatement", "if"),
-    import: newKeywordTester("ImportDeclaration", "import"),
-    interface: newKeywordTester("TSInterfaceDeclaration", "interface"),
-    "multiline-const": multiline(newKeywordTester("VariableDeclaration", "const")),
-    "multiline-let": multiline(newKeywordTester("VariableDeclaration", "let")),
-    "multiline-using": multiline({
-        nodeTypes: ["VariableDeclaration"],
-        test: (node) => node.type === "VariableDeclaration" &&
-            (node.kind === "using" || node.kind === "await using"),
-    }),
-    "multiline-var": multiline(newKeywordTester("VariableDeclaration", "var")),
-    return: newKeywordTester("ReturnStatement", "return"),
-    switch: newKeywordTester("SwitchStatement", "switch"),
-    try: newKeywordTester("TryStatement", "try"),
-    type: newKeywordTester("TSTypeAliasDeclaration", "type"),
-    while: newKeywordTester(["WhileStatement", "DoWhileStatement"], "while"),
-};

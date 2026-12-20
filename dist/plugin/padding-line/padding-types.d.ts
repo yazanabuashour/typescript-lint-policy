@@ -6,5 +6,4 @@ export declare function hasFastBlankLineBetween(prevNode: ASTNode, nextNode: AST
 export declare function hasPaddingLineBetween(prevNode: ASTNode, nextNode: ASTNode, sourceCode: SourceCode, hasExoticNewlines: boolean): boolean;
 /** Report a missing blank line and insert one after any trailing comments of `prevNode`. */
 export declare function reportMissingBlankLine(context: RuleContext, prevNode: ASTNode, nextNode: ASTNode): void;
-export type BlankLinePolicy = "any" | "always";
 export {};

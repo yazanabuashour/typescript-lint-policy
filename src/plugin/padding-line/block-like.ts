@@ -1,70 +1,8 @@
 // Derived from ESLint Stylistic's padding-line-between-statements; see NOTICE.md.
-import type { ESTree, SourceCode } from "@oxlint/plugins"
-import {
-  isFunction,
-  isSingleLine,
-  skipChainExpression,
-} from "./padding-line-ast.ts"
+import type { ESTree } from "@oxlint/plugins"
+import { isFunction, skipChainExpression } from "./padding-line-ast.ts"
 
 type ASTNode = ESTree.Node
-
-export interface NodeTestObject {
-  readonly nodeTypes?: readonly string[]
-  test: (
-    node: ASTNode,
-    sourceCode: SourceCode,
-    getHasExoticNewlines: () => boolean,
-  ) => boolean
-}
-
-function isTypeList(
-  type: string | readonly string[],
-): type is readonly string[] {
-  return Array.isArray(type)
-}
-
-// Matches a node type whose first token is the given keyword.
-function newKeywordTester(
-  type: string | readonly string[],
-  keyword: string,
-): NodeTestObject {
-  if (!isTypeList(type)) {
-    return {
-      nodeTypes: [type],
-      test(node, sourceCode): boolean {
-        return (
-          node.type === type && sourceCode.text.startsWith(keyword, node.start)
-        )
-      },
-    }
-  }
-
-  const allowedTypes = new Set(type)
-
-  return {
-    nodeTypes: type,
-    test(node, sourceCode): boolean {
-      return (
-        allowedTypes.has(node.type) &&
-        sourceCode.text.startsWith(keyword, node.start)
-      )
-    },
-  }
-}
-
-function multiline(tester: NodeTestObject): NodeTestObject {
-  const test: NodeTestObject["test"] = (
-    node,
-    sourceCode,
-    getHasExoticNewlines,
-  ) =>
-    tester.test(node, sourceCode, getHasExoticNewlines) &&
-    !isSingleLine(node, sourceCode.text, getHasExoticNewlines())
-
-  return tester.nodeTypes === undefined
-    ? { test }
-    : { nodeTypes: tester.nodeTypes, test }
-}
 
 function isIIFEStatement(node: ASTNode): boolean {
   if (node.type === "ExpressionStatement") {
@@ -313,7 +251,7 @@ function hasOnlyTrailingSemicolonsOrComments(
 }
 
 // A statement whose last token closes a block, plus do-while blocks and IIFEs.
-function isBlockLikeStatement(node: ASTNode, sourceCode: SourceCode): boolean {
+export function isBlockLikeStatement(node: ASTNode, text: string): boolean {
   if (node.type === "DoWhileStatement" && node.body.type === "BlockStatement") {
     return true
   }
@@ -325,43 +263,6 @@ function isBlockLikeStatement(node: ASTNode, sourceCode: SourceCode): boolean {
 
   return (
     block !== null &&
-    hasOnlyTrailingSemicolonsOrComments(sourceCode.text, block.end, node.end)
+    hasOnlyTrailingSemicolonsOrComments(text, block.end, node.end)
   )
 }
-
-/** Statement matchers keyed by the names a padding configuration uses. */
-export const statementTypes = {
-  "*": { test: (): boolean => true },
-  "block-like": { test: isBlockLikeStatement },
-  class: newKeywordTester("ClassDeclaration", "class"),
-  do: newKeywordTester("DoWhileStatement", "do"),
-  for: newKeywordTester(
-    ["ForStatement", "ForInStatement", "ForOfStatement"],
-    "for",
-  ),
-  function: {
-    nodeTypes: ["FunctionDeclaration"],
-    test: (node): boolean => node.type === "FunctionDeclaration",
-  },
-  if: newKeywordTester("IfStatement", "if"),
-  import: newKeywordTester("ImportDeclaration", "import"),
-  interface: newKeywordTester("TSInterfaceDeclaration", "interface"),
-  "multiline-const": multiline(
-    newKeywordTester("VariableDeclaration", "const"),
-  ),
-  "multiline-let": multiline(newKeywordTester("VariableDeclaration", "let")),
-  "multiline-using": multiline({
-    nodeTypes: ["VariableDeclaration"],
-    test: (node) =>
-      node.type === "VariableDeclaration" &&
-      (node.kind === "using" || node.kind === "await using"),
-  }),
-  "multiline-var": multiline(newKeywordTester("VariableDeclaration", "var")),
-  return: newKeywordTester("ReturnStatement", "return"),
-  switch: newKeywordTester("SwitchStatement", "switch"),
-  try: newKeywordTester("TryStatement", "try"),
-  type: newKeywordTester("TSTypeAliasDeclaration", "type"),
-  while: newKeywordTester(["WhileStatement", "DoWhileStatement"], "while"),
-} satisfies Record<string, NodeTestObject>
-
-export type StatementType = keyof typeof statementTypes

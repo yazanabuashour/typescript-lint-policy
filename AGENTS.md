@@ -1,21 +1,23 @@
-# TypeScript lint policy
+# TypeScript and Oxlint policy
 
-This public GitHub source repository exports the strict, portable Oxlint
-policy shared by Yazan's TypeScript repositories. It combines native Oxlint
-rules and project-owned custom rules. `private: true` prevents
-npm publication; it does not restrict source visibility. Consumers pin a full
-commit archive URL in `devDependencies`. Do not add registry publication or
-consumer-specific exemptions to the portable default.
+This public GitHub source repository exports strict, portable TypeScript
+profiles and Oxlint rules shared by Yazan's TypeScript repositories.
+`private: true` prevents npm publication. Consumers pin a full commit archive
+URL in `devDependencies`. Do not add registry publication or consumer-specific
+exemptions to the portable default.
 
 ## Architecture
 
+- `tsconfig/` owns the TypeScript profiles exported by `package.json`. Keep
+  project-specific compiler settings in consumers. This repository builds
+  against the local Node source profile.
 - `src/config.ts` is the package entry point. It composes native rules, loads the
   project plugin, and owns the line-count readability limits.
 - `src/plugin/index.ts` composes the rules in `src/plugin/rules/`, with RuleTester
   cases beside them. Preserve the `project` and `project-effect` namespaces,
   diagnostics, and options.
-- `src/plugin/padding-line/` is the statement-spacing engine behind
-  `require-readable-spacing`.
+- `require-readable-spacing` owns the statement pairs that need blank lines.
+  `src/plugin/padding-line/` handles block detection, comments and fixes.
 - `NOTICE.md` records which code derives from anti-slop and ESLint Stylistic.
   Keep it and both third-party license files accurate; nothing syncs upstream.
 - `src/plugin/shared/` owns reused abstract syntax tree, scope, and syntactic

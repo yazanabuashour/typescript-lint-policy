@@ -160,5 +160,3 @@ export function reportMissingBlankLine(
     },
   })
 }
-
-export type BlankLinePolicy = "any" | "always"

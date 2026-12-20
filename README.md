@@ -1,8 +1,8 @@
-# TypeScript lint policy
+# TypeScript and Oxlint policy
 
-`@yazanabuashour/oxlint-config` is a strict, portable Oxlint policy distributed
-from this public GitHub repository under MIT; there is no registry package.
-Consumers pin a reviewed full commit archive URL in `devDependencies`.
+Pin one reviewed commit archive of `@yazanabuashour/oxlint-config` in
+`devDependencies` for both strict TypeScript profiles and Oxlint rules.
+This public GitHub repository distributes the package under MIT.
 
 The default combines type-aware native correctness, suspicious, performance,
 React Hooks, TypeScript safety, and accessibility rules with project-owned
@@ -11,12 +11,34 @@ Consumer-specific exemptions stay in consumer configs.
 
 ## Use the policy
 
-- [Install, configure, and update the policy](docs/consumer.md): public exports,
-  rule behavior, options, limitations, and local waivers.
+[Install the package and its exact lint peers](docs/consumer.md). Import the
+default export in `oxlint.config.ts` and extend
+`@yazanabuashour/oxlint-config/tsconfig/<profile>.json` in `tsconfig.json`.
+This example lets a bundler handle JavaScript output.
+
+```json
+{
+  "extends": "@yazanabuashour/oxlint-config/tsconfig/bundler.json",
+  "include": ["src"]
+}
+```
+
+Choose a profile for TypeScript 7 or newer. Each inherits its parent's checks.
+
+| Profile                                        | Parent   | Adds                                                             |
+| ---------------------------------------------- | -------- | ---------------------------------------------------------------- |
+| [base](tsconfig/base.json)                     | —        | Strict checks for source and declaration files                   |
+| [portable](tsconfig/portable.json)             | base     | Isolated modules, erasable syntax and verbatim imports           |
+| [node](tsconfig/node.json)                     | portable | NodeNext modules and resolution                                  |
+| [node-ts-source](tsconfig/node-ts-source.json) | node     | Local `.ts` imports and extension rewriting on emit              |
+| [bundler](tsconfig/bundler.json)               | portable | Bundler resolution, preserved modules, `.ts` imports and no emit |
+
+Keep the target, libraries, global types, JSX, file selection and output paths
+in the consumer. Set `noEmit` locally if Node runs TypeScript source directly.
 
 ## Change the policy
 
-Use Node.js 22.19 or newer. From a complete source checkout, run:
+Use Node.js 22.19 or newer. Run these commands from a complete source checkout.
 
 ```sh
 npm ci
@@ -30,8 +52,10 @@ For focused tests, run `npm run build` before `npm test`. Run `npm run format`
 for Oxfmt formatting.
 Oxlint's structural spacing fixes use `npm run lint -- --fix` before formatting.
 
-Start with the file that owns the change:
+### Where to make changes
 
+- **TypeScript profiles** live in [`tsconfig/`](tsconfig/). Keep their package
+  exports in [`package.json`](package.json) in sync.
 - **Native rules and public configs:** [`src/config.ts`](src/config.ts).
   Readability settings and historical counts live in
   [`receipts/size-limits.json`](receipts/size-limits.json).

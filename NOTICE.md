@@ -9,7 +9,8 @@ not track or sync either source.
   revision `c44ef22ca116d0ba62a3ff663a0bd13a3f3fa40b`. That work is MIT-licensed;
   [LICENSE.anti-slop](LICENSE.anti-slop) preserves its notice. The earlier local
   adaptation that preceded that revision has no known pristine base.
-- **ESLint Stylistic:** `src/plugin/padding-line/` derives from
+- **ESLint Stylistic:** `src/plugin/padding-line/` and the statement traversal in
+  `src/plugin/rules/require-readable-spacing.ts` derive from
   `padding-line-between-statements` in
   [ESLint Stylistic](https://github.com/eslint-stylistic/eslint-stylistic) at
   commit `435c3ea0fd26a5fef9042c4b36b6e165fbbf8d08`, which itself replicates

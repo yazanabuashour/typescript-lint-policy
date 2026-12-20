@@ -1,4 +1,4 @@
-# Use the TypeScript lint policy
+# Use the TypeScript and Oxlint policy
 
 `@yazanabuashour/oxlint-config` is distributed from
 [typescript-lint-policy](https://github.com/yazanabuashour/typescript-lint-policy);
@@ -28,6 +28,11 @@ linting is on by default; missing typed-lint tooling fails the lint run rather
 than silently falling back to syntax checks. Keep the TypeScript compiler check
 as a separate gate; Oxlint's experimental compiler diagnostics (`typeCheck`) are
 disabled.
+
+Choose a [TypeScript profile](../README.md#use-the-policy). When migrating
+from `@yazanabuashour/tsconfig`, replace that package prefix in every
+`extends` entry with `@yazanabuashour/oxlint-config/tsconfig`. Keep the same
+profile filename, remove the old dependency and refresh the lockfile.
 
 Create an `oxlint.config.ts` that extends the default export. The named
 `strictestConfig` export is the same configuration:
@@ -137,3 +142,17 @@ test rule remains in the default.
 3. Match the exact `oxlint`, `@oxlint/plugins`, and `oxlint-tsgolint` peer
    versions from that commit's `package.json`.
 4. Update the consumer's lockfile and run its gates.
+
+### Check for drift
+
+From the installed consumer's root, compare each peer version in the first
+command's output with both the declared pin and the installed version. All
+three must match exactly. For npm 12+ archive installs, the last command
+should print `allow-remote=root`.
+
+```sh
+node -p "require('./node_modules/@yazanabuashour/oxlint-config/package.json').peerDependencies"
+npm pkg get devDependencies.oxlint devDependencies.@oxlint/plugins devDependencies.oxlint-tsgolint
+npm ls --depth=0 oxlint @oxlint/plugins oxlint-tsgolint
+grep -Fx 'allow-remote=root' .npmrc
+```

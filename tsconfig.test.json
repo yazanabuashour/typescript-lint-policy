@@ -1,6 +1,10 @@
 {
-  "extends": "./tsconfig.json",
-  "compilerOptions": { "noEmit": true },
-  "include": ["src/**/*.test.ts"],
-  "exclude": []
+  "extends": "./tsconfig/node-ts-source.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "noEmit": true,
+    "target": "ES2024",
+    "types": ["node"]
+  },
+  "include": ["src/**/*.test.ts"]
 }

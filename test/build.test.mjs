@@ -1,6 +1,7 @@
 import * as NodeAssert from "node:assert/strict"
 import * as NodeChildProcess from "node:child_process"
 import * as NodeFS from "node:fs"
+import * as NodeModule from "node:module"
 import * as NodeOS from "node:os"
 import * as NodePath from "node:path"
 import * as NodeTest from "node:test"
@@ -11,6 +12,7 @@ function copyProducer(producer) {
     "src",
     "scripts",
     "dist",
+    "tsconfig",
     "tsconfig.json",
     "package.json",
     "package-lock.json",
@@ -121,45 +123,141 @@ syncBuiltinESMExports()
   },
 )
 
+function installPolicy(context) {
+  const temporary = NodeFS.mkdtempSync(
+    NodePath.join(NodeOS.tmpdir(), "lint-policy-consumer-"),
+  )
+
+  context.after(() =>
+    NodeFS.rmSync(temporary, { recursive: true, force: true }),
+  )
+
+  const manifest = JSON.parse(
+    NodeFS.readFileSync(NodePath.join(root, "package.json"), "utf8"),
+  )
+
+  const installed = NodePath.join(temporary, "node_modules", manifest.name)
+
+  for (const entry of ["package.json", "dist", "tsconfig"]) {
+    NodeFS.cpSync(NodePath.join(root, entry), NodePath.join(installed, entry), {
+      recursive: true,
+    })
+  }
+
+  for (const name of Object.keys(manifest.peerDependencies)) {
+    const dependency = NodePath.join(temporary, "node_modules", name)
+    NodeFS.mkdirSync(NodePath.dirname(dependency), { recursive: true })
+    NodeFS.symlinkSync(
+      NodePath.join(root, "node_modules", name),
+      dependency,
+      "dir",
+    )
+  }
+
+  NodeFS.writeFileSync(
+    NodePath.join(temporary, "package.json"),
+    '{"type":"module"}',
+  )
+
+  return temporary
+}
+
+NodeTest.test(
+  "installed TypeScript profiles resolve through package exports and inherit strict checks",
+  (context) => {
+    const directory = installPolicy(context)
+    const config = NodePath.join(directory, "tsconfig.json")
+    const require = NodeModule.createRequire(config)
+    NodeFS.writeFileSync(NodePath.join(directory, "index.ts"), "export {}")
+
+    const base = {
+      allowUnreachableCode: false,
+      allowUnusedLabels: false,
+      exactOptionalPropertyTypes: true,
+      forceConsistentCasingInFileNames: true,
+      noFallthroughCasesInSwitch: true,
+      noImplicitOverride: true,
+      noImplicitReturns: true,
+      noPropertyAccessFromIndexSignature: true,
+      noUncheckedIndexedAccess: true,
+      noUncheckedSideEffectImports: true,
+      noUnusedLocals: true,
+      noUnusedParameters: true,
+      skipLibCheck: false,
+      strict: true,
+      useUnknownInCatchVariables: true,
+    }
+
+    const portable = {
+      ...base,
+      erasableSyntaxOnly: true,
+      isolatedModules: true,
+      verbatimModuleSyntax: true,
+    }
+
+    const node = {
+      ...portable,
+      module: "nodenext",
+      moduleResolution: "nodenext",
+    }
+
+    const profiles = {
+      base,
+      portable,
+      node,
+      "node-ts-source": {
+        ...node,
+        allowImportingTsExtensions: true,
+        rewriteRelativeImportExtensions: true,
+      },
+      bundler: {
+        ...portable,
+        allowImportingTsExtensions: true,
+        module: "preserve",
+        moduleResolution: "bundler",
+        noEmit: true,
+      },
+    }
+
+    for (const [name, expected] of Object.entries(profiles)) {
+      const profile = `@yazanabuashour/oxlint-config/tsconfig/${name}.json`
+      const raw = require(profile)
+
+      for (const key of Object.keys(raw)) {
+        NodeAssert.ok(
+          key === "compilerOptions" || key === "extends",
+          `${profile}: ${key}`,
+        )
+      }
+
+      for (const option of Object.keys(raw.compilerOptions)) {
+        NodeAssert.ok(Object.hasOwn(expected, option), `${profile}: ${option}`)
+      }
+
+      NodeFS.writeFileSync(
+        config,
+        JSON.stringify({ extends: profile, files: ["index.ts"] }),
+      )
+
+      const resolved = NodeChildProcess.execFileSync(
+        NodePath.join(root, "node_modules/.bin/tsc"),
+        ["--showConfig", "-p", config],
+        { encoding: "utf8" },
+      )
+
+      NodeAssert.partialDeepStrictEqual(
+        JSON.parse(resolved).compilerOptions,
+        expected,
+        profile,
+      )
+    }
+  },
+)
+
 NodeTest.test(
   "installed package typechecks and runs project and Effect rules through node_modules",
   (context) => {
-    const temporary = NodeFS.mkdtempSync(
-      NodePath.join(NodeOS.tmpdir(), "lint-policy-consumer-"),
-    )
-
-    context.after(() =>
-      NodeFS.rmSync(temporary, { recursive: true, force: true }),
-    )
-
-    const manifest = JSON.parse(
-      NodeFS.readFileSync(NodePath.join(root, "package.json"), "utf8"),
-    )
-
-    const installed = NodePath.join(temporary, "node_modules", manifest.name)
-
-    for (const entry of ["package.json", "dist"]) {
-      NodeFS.cpSync(
-        NodePath.join(root, entry),
-        NodePath.join(installed, entry),
-        { recursive: true },
-      )
-    }
-
-    for (const name of Object.keys(manifest.peerDependencies)) {
-      const dependency = NodePath.join(temporary, "node_modules", name)
-      NodeFS.mkdirSync(NodePath.dirname(dependency), { recursive: true })
-      NodeFS.symlinkSync(
-        NodePath.join(root, "node_modules", name),
-        dependency,
-        "dir",
-      )
-    }
-
-    NodeFS.writeFileSync(
-      NodePath.join(temporary, "package.json"),
-      '{"type":"module"}',
-    )
+    const temporary = installPolicy(context)
     const configPath = NodePath.join(temporary, "oxlint.config.ts")
     NodeFS.writeFileSync(
       configPath,
@@ -171,12 +269,8 @@ export default defineConfig({ extends: [policy, effectConfig] })
     NodeFS.writeFileSync(
       NodePath.join(temporary, "tsconfig.json"),
       JSON.stringify({
-        compilerOptions: {
-          strict: true,
-          module: "NodeNext",
-          target: "ES2024",
-          types: [],
-        },
+        extends: "@yazanabuashour/oxlint-config/tsconfig/node-ts-source.json",
+        compilerOptions: { target: "ES2024", types: [] },
         include: ["oxlint.config.ts"],
       }),
     )
