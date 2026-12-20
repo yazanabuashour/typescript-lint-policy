@@ -31,16 +31,16 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json"
   },
   "devDependencies": {
-    "@oxlint/plugins": "1.96.0",
+    "@oxlint/plugins": "1.97.0",
     "@types/node": "26.6.11",
     "oxfmt": "0.81.0",
-    "oxlint": "1.96.0",
+    "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2"
   },
   "peerDependencies": {
-    "@oxlint/plugins": "1.96.0",
-    "oxlint": "1.96.0",
+    "@oxlint/plugins": "1.97.0",
+    "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009"
   },
   "engines": {
