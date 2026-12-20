@@ -32,7 +32,7 @@
   },
   "devDependencies": {
     "@oxlint/plugins": "1.96.0",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
